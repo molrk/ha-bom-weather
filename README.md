@@ -13,30 +13,38 @@ It works Australia-wide and has no settings to fill in. It picks the closest for
 
 ### Before you start
 
-- You need [HACS](https://hacs.xyz/docs/use/) installed in Home Assistant.
 - Check your home location under **Settings > System > General**. It must be in Australia.
+- You need a free [GitHub](https://github.com) account. Home Assistant asks you to connect it when you add a repository by link.
+- Check your Home Assistant version under **Settings > About**. From 2026.11, use the built-in Marketplace. On older versions, use HACS.
 
-### Step 1: Add the repository to HACS
+### Step 1: Install it
 
-[![Open this repository in HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=molrk&repository=ha-bom-weather&category=integration)
+#### Home Assistant 2026.11 or later (Marketplace)
+
+[![Open this repository in the Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=molrk&repository=ha-bom-weather&category=integration)
 
 Click the button, or do it by hand:
+
+1. Go to **Settings > Marketplace**. The first time, read and accept the warning.
+2. Select **Add from link** in the upper-right corner.
+3. If you're asked to connect GitHub, select **Continue**, open the link and enter the code shown.
+4. Under **GitHub link**, paste `https://github.com/molrk/ha-bom-weather`, then select **Add**.
+5. Open **BOM Weather** from the list, select **Install**, then select **Install** again to confirm.
+
+The setup page usually opens by itself. If Home Assistant asks for a restart, do that first.
+
+#### Older versions (HACS)
+
+You need [HACS](https://hacs.xyz/docs/use/) installed.
 
 1. Open **HACS** from the sidebar.
 2. Open the three-dot menu in the top right and choose **Custom repositories**.
 3. Paste `https://github.com/molrk/ha-bom-weather` as the repository.
 4. Choose **Integration** as the type, then select **Add**.
+5. Search for **BOM Weather**, open it, select **Download** and confirm.
+6. Go to **Settings > System**, open the power menu in the top right and choose **Restart Home Assistant**. The integration won't show up in the next step until you do this.
 
-### Step 2: Download it
-
-1. Search for **BOM Weather** in HACS and open it.
-2. Select **Download** and confirm.
-
-### Step 3: Restart Home Assistant
-
-Go to **Settings > System**, open the power menu in the top right and choose **Restart Home Assistant**. The integration won't show up in the next step until you do this.
-
-### Step 4: Add the integration
+### Step 2: Add the integration
 
 [![Add the integration](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=bom_weather)
 
@@ -103,19 +111,20 @@ Each uses the closest monitor within 50 km that has data from the last 3 hours, 
 
 ## Updating
 
-When HACS shows an update for **BOM Weather**, select **Update**, then restart Home Assistant.
+Updates appear under **Settings > Updates**. Install the **BOM Weather** update, then restart Home Assistant. Keep GitHub connected, because Home Assistant needs it to check for new versions.
 
 ## Troubleshooting
 
 | Problem | What to do |
 |---|---|
+| The Marketplace or HACS won't add the repository | Connect your GitHub account, then try again. |
 | **BOM Weather** isn't in the **Add integration** list | Restart Home Assistant, then refresh your browser. |
 | "Your Home Assistant home location is not near any Bureau of Meteorology forecast town" | Set your home location under **Settings > System > General**, then add the integration again. |
 | "Could not read the Bureau of Meteorology FTP feed" | Your network or firewall is blocking outgoing FTP. Allow connections to `ftp.bom.gov.au`. |
 | A sensor shows "Unknown" | Your station doesn't measure that value, or BOM briefly left it out. The forecast high is also unknown in the evening. |
 | The radar is unavailable | Wait a few minutes. If it stays that way, no working radar covers your location. |
 
-To remove it, delete **BOM Weather** under **Settings > Devices & services**, then remove it from HACS and restart.
+To remove it, delete **BOM Weather** under **Settings > Devices & services**, then uninstall it from the Marketplace (or remove it from HACS) and restart.
 
 ## Good to know
 
