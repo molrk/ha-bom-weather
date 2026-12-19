@@ -32,7 +32,7 @@ CONDITIONS = {
 
 
 def _number(value):
-    return None if value is None else float(value)
+    return None if value is None else float(value.rstrip("%"))
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
@@ -44,7 +44,6 @@ class BomWeather(SingleCoordinatorWeatherEntity):
     """Closest station's readings with the closest town's 7-day forecast."""
 
     _attr_attribution = "Data from the Australian Bureau of Meteorology"
-    _attr_native_precipitation_unit = UnitOfLength.MILLIMETERS
     _attr_native_pressure_unit = UnitOfPressure.HPA
     _attr_native_temperature_unit = UnitOfTemperature.CELSIUS
     _attr_native_visibility_unit = UnitOfLength.KILOMETERS
@@ -95,9 +94,7 @@ class BomWeather(SingleCoordinatorWeatherEntity):
                 condition=CONDITIONS.get(day.get("forecast_icon_code")),
                 native_temperature=_number(day.get("air_temperature_maximum")),
                 native_templow=_number(day.get("air_temperature_minimum")),
-                precipitation_probability=int(
-                    day.get("probability_of_precipitation", "0%").rstrip("%")
-                ),
+                precipitation_probability=_number(day.get("probability_of_precipitation")),
             )
             for day in self.coordinator.data["forecast"]
         ]

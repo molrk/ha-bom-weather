@@ -1,5 +1,6 @@
 """Parser checks. Run with: python3 tests/test_bom.py"""
 
+from datetime import datetime, timezone
 from pathlib import Path
 import struct
 import sys
@@ -7,6 +8,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).parent.parent / "custom_components/bom_weather"))
 import bom
 
+NOW = datetime(2026, 12, 19, 14, 0, tzinfo=timezone.utc)  # 1 am in Sydney
 SYDNEY, MELBOURNE = (-33.87, 151.21), (-37.81, 144.96)
 
 
@@ -42,10 +44,11 @@ except bom.NotInAustralia:
 else:
     raise AssertionError("Amsterdam should be rejected")
 
-forecast = """<p><area aac="X"><forecast-period start-time-utc="a"/></area><area aac="NSW_PT131">
-<forecast-period start-time-utc="2026-12-19T13:00:00Z"><element type="forecast_icon_code">3</element>
+forecast = """<p><area aac="X"><forecast-period end-time-utc="2026-12-20T13:00:00Z"/></area><area aac="NSW_PT131">
+<forecast-period start-time-utc="2026-12-19T05:00:00Z" end-time-utc="2026-12-19T13:00:00Z"/>
+<forecast-period start-time-utc="2026-12-19T13:00:00Z" end-time-utc="2026-12-20T13:00:00Z"><element type="forecast_icon_code">3</element>
 <text type="probability_of_precipitation">20%</text></forecast-period></area></p>"""
-assert bom.parse_forecast(forecast, "NSW_PT131") == [
+assert bom.parse_forecast(forecast, "NSW_PT131", NOW) == [
     {
         "start": "2026-12-19T13:00:00Z",
         "forecast_icon_code": "3",
@@ -53,15 +56,19 @@ assert bom.parse_forecast(forecast, "NSW_PT131") == [
     }
 ]
 
-station = """<station lat="{}" lon="{}" description="{}"><period><level>
+station = """<station lat="{}" lon="{}" description="{}"><period time-utc="{}"><level>
 <element type="{}">20.0</element></level></period></station>"""
 observation = (
     "<p>"
-    + station.format(-33.87, 151.21, "No temperature", "rainfall")
-    + station.format(-33.86, 151.20, "Near", "air_temperature")
-    + station.format(-35.31, 149.20, "Far", "air_temperature")
+    + station.format(-33.87, 151.21, "No temperature", "2026-12-19T13:50:00+00:00", "rainfall")
+    + station.format(-33.87, 151.21, "Old", "2026-12-19T11:50:00+00:00", "air_temperature")
+    + station.format(-33.86, 151.20, "Near", "2026-12-19T13:50:00+00:00", "air_temperature")
+    + station.format(-35.31, 149.20, "Far", "2026-12-19T13:50:00+00:00", "air_temperature")
     + "</p>"
 )
-assert bom.parse_observation(observation, SYDNEY) == {"station": "Near", "air_temperature": "20.0"}
-assert bom.parse_observation("<p/>", SYDNEY) == {}
+assert bom.parse_observation(observation, SYDNEY, NOW) == {
+    "station": "Near",
+    "air_temperature": "20.0",
+}
+assert bom.parse_observation("<p/>", SYDNEY, NOW) == {}
 print("ok")
