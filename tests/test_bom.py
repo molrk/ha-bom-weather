@@ -71,4 +71,5 @@ assert bom.parse_observation(observation, SYDNEY, NOW) == {
     "air_temperature": "20.0",
 }
 assert bom.parse_observation("<p/>", SYDNEY, NOW) == {}
+assert [bom.to_number(v) for v in ("5%", "-1.5", None)] == [5, -1.5, None]
 print("ok")

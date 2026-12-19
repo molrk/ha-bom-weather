@@ -25,6 +25,11 @@ class NotInAustralia(Exception):
     """No forecast town is anywhere near the home location."""
 
 
+def to_number(value):
+    """Convert a feed value such as "20.5" or "5%"; None stays None."""
+    return None if value is None else float(value.rstrip("%"))
+
+
 def distance_km(a, b):
     """Great-circle distance between two (latitude, longitude) pairs."""
     lat1, lon1, lat2, lon2 = map(radians, (*a, *b))
