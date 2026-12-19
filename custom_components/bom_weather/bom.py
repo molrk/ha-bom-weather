@@ -1,5 +1,6 @@
 """Read forecasts and observations from the Bureau of Meteorology's public FTP feed."""
 
+from datetime import datetime, timedelta, timezone
 from ftplib import FTP
 from math import asin, cos, radians, sin, sqrt
 import struct
@@ -17,10 +18,16 @@ FORECASTS = {
     "WA": "IDW14199",
 }
 MAX_KM = 1000
+MAX_AGE = timedelta(hours=2)  # some stations report only once or twice a day
 
 
 class NotInAustralia(Exception):
     """No forecast town is anywhere near the home location."""
+
+
+def to_number(value):
+    """Convert a feed value such as "20.5" or "5%"; None stays None."""
+    return None if value is None else float(value.rstrip("%"))
 
 
 def distance_km(a, b):
@@ -58,19 +65,23 @@ def nearest_town(towns, home):
     return code
 
 
-def parse_forecast(xml, code):
-    """Return one dict per forecast day, with the feed's own element names as keys."""
+def parse_forecast(xml, code, now):
+    """Return one dict per unfinished forecast day, with the feed's own element names as keys."""
     return [
         {"start": period.get("start-time-utc"), **{e.get("type"): e.text for e in period}}
         for period in ET.fromstring(xml).iterfind(f".//area[@aac='{code}']/forecast-period")
+        # BOM keeps yesterday in the feed until its early morning issue.
+        if datetime.fromisoformat(period.get("end-time-utc")) > now
     ]
 
 
-def parse_observation(xml, home):
-    """Return readings from the closest station that reports a temperature."""
+def parse_observation(xml, home, now):
+    """Return readings from the closest station with a recent temperature."""
     # shortcut: only searches the town's own state, search neighbours if border homes need it
     stations = []
     for station in ET.fromstring(xml).iterfind(".//station"):
+        if now - datetime.fromisoformat(station.find("period").get("time-utc")) > MAX_AGE:
+            continue
         readings = {e.get("type"): e.text for e in station.iterfind("period/level/element")}
         if readings.get("air_temperature"):
             where = (float(station.get("lat")), float(station.get("lon")))
@@ -104,8 +115,10 @@ class BomClient:
             product = FORECASTS[code.split("_")[0]]
             forecast = self._get(ftp, f"/anon/gen/fwo/{product}.xml")
             observation = self._get(ftp, f"/anon/gen/fwo/{product[:3]}60920.xml")
+        now = datetime.now(timezone.utc)
         return {
+            "state": code.split("_")[0],
             "town": towns[code][0],
-            "forecast": parse_forecast(forecast, code),
-            "observation": parse_observation(observation, home),
+            "forecast": parse_forecast(forecast, code, now),
+            "observation": parse_observation(observation, home, now),
         }

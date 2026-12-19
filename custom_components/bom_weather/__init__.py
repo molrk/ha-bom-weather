@@ -7,12 +7,22 @@ import logging
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .bom import BomClient, NotInAustralia
 
 _LOGGER = logging.getLogger(__name__)
-PLATFORMS = [Platform.WEATHER]
+PLATFORMS = [Platform.IMAGE, Platform.SENSOR, Platform.WEATHER]
+
+
+def device_info(entry: ConfigEntry) -> DeviceInfo:
+    """Return the device that groups the sensors and radar."""
+    return DeviceInfo(
+        identifiers={("bom_weather", entry.entry_id)},
+        name="BOM Weather",
+        entry_type=DeviceEntryType.SERVICE,
+    )
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:

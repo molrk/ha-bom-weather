@@ -6,6 +6,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - run: pip install --break-system-packages pillow
       - run: python3 tests/test_bom.py
       - uses: home-assistant/actions/hassfest@master
       - uses: hacs/action@main
