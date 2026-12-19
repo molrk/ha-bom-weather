@@ -117,6 +117,7 @@ class BomClient:
             observation = self._get(ftp, f"/anon/gen/fwo/{product[:3]}60920.xml")
         now = datetime.now(timezone.utc)
         return {
+            "state": code.split("_")[0],
             "town": towns[code][0],
             "forecast": parse_forecast(forecast, code, now),
             "observation": parse_observation(observation, home, now),

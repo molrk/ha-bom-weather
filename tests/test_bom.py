@@ -4,9 +4,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 import struct
 import sys
+from types import ModuleType
 
-sys.path.insert(0, str(Path(__file__).parent.parent / "custom_components/bom_weather"))
-import bom
+# Load the folder as a bare package, so its __init__.py doesn't need Home Assistant.
+package = ModuleType("bom_weather")
+package.__path__ = [str(Path(__file__).parent.parent / "custom_components/bom_weather")]
+sys.modules["bom_weather"] = package
+from bom_weather import bom, nsw_air
 
 NOW = datetime(2026, 12, 19, 14, 0, tzinfo=timezone.utc)  # 1 am in Sydney
 SYDNEY, MELBOURNE = (-33.87, 151.21), (-37.81, 144.96)
@@ -72,4 +76,46 @@ assert bom.parse_observation(observation, SYDNEY, NOW) == {
 }
 assert bom.parse_observation("<p/>", SYDNEY, NOW) == {}
 assert [bom.to_number(v) for v in ("5%", "-1.5", None)] == [5, -1.5, None]
+
+sites = [
+    {"Site_Id": i, "SiteName": name, "Latitude": lat, "Longitude": lon}
+    for i, name, lat, lon in [
+        (1, "FAR", -32.93, 151.76),
+        (2, "SECOND", -33.93, 151.24),
+        (3, "CLOSEST", -33.87, 151.21),
+        (4, "NO PLACE", None, None),
+    ]
+]
+near = nsw_air.nearest_sites(sites, SYDNEY)
+assert near == [(3, "CLOSEST"), (2, "SECOND")]
+
+midnight = datetime(2026, 12, 19, 14, 30, tzinfo=timezone.utc)  # 12:30 am on the 20th, AEST
+query = nsw_air.build_query(near, midnight)
+assert (query["StartDate"], query["EndDate"]) == ("2026-12-19", "2026-12-21")
+
+
+def row(site, code, hour, value=None, category=None):
+    return {
+        "Site_Id": site,
+        "Parameter": {"ParameterCode": code},
+        "Date": "2026-12-19",
+        "Hour": hour,
+        "Value": value,
+        "AirQualityCategory": category,
+    }
+
+
+rows = [
+    row(3, "PM2.5", 24, 7.5, "GOOD"),  # hour 24 ends at midnight, newest wins in any order
+    row(3, "PM2.5", 23, 99.0, "POOR"),
+    row(2, "PM2.5", 24, 50.0, "FAIR"),
+    row(3, "AQC", 24, category="N/A"),
+    row(3, "AQC", 20, category="POOR"),  # too old
+    row(2, "AQC", 23, category="FAIR"),
+]
+assert nsw_air.latest_readings(rows, near, midnight) == {
+    "PM2.5": (7.5, "CLOSEST"),
+    "AQC": ("FAIR", "SECOND"),
+}
+assert nsw_air.latest_readings([], near, midnight) == {}
 print("ok")
