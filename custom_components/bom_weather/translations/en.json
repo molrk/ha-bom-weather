@@ -1,0 +1,13 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "description": "Add a Bureau of Meteorology forecast for your Home Assistant home location?"
+      }
+    },
+    "abort": {
+      "cannot_connect": "Could not read the Bureau of Meteorology FTP feed. Check that Home Assistant can make outgoing FTP connections.",
+      "not_in_australia": "Your Home Assistant home location is not near any Bureau of Meteorology forecast town. Set it under Settings > System > General, then try again."
+    }
+  }
+}

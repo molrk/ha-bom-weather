@@ -1,0 +1,12 @@
+{
+  "domain": "bom_weather",
+  "name": "BOM Weather",
+  "codeowners": ["@molrk"],
+  "config_flow": true,
+  "documentation": "https://github.com/molrk/ha-bom-weather",
+  "integration_type": "service",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/molrk/ha-bom-weather/issues",
+  "single_config_entry": true,
+  "version": "1.0.0"
+}

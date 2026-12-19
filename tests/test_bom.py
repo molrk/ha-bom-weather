@@ -1,0 +1,67 @@
+"""Parser checks. Run with: python3 tests/test_bom.py"""
+
+from pathlib import Path
+import struct
+import sys
+
+sys.path.insert(0, str(Path(__file__).parent.parent / "custom_components/bom_weather"))
+import bom
+
+SYDNEY, MELBOURNE = (-33.87, 151.21), (-37.81, 144.96)
+
+
+def make_dbf(rows):
+    fields = [("AAC", 12), ("PT_NAME", 20), ("LON", 19), ("LAT", 19), ("PRECIS_FLG", 10)]
+    out = b"".join(
+        n.encode().ljust(11, b"\0") + b"C" + bytes(4) + bytes([s]) + bytes(15) for n, s in fields
+    )
+    head = struct.pack("<4xIHH20x", len(rows), 33 + len(out), 1 + sum(s for _, s in fields))
+    body = b"".join(
+        b" " + b"".join(str(v).encode().ljust(s) for v, (_, s) in zip(r, fields)) for r in rows
+    )
+    return head + out + b"\r" + body
+
+
+towns = bom.parse_towns(
+    make_dbf(
+        [
+            ("NSW_PT131", "Sydney", 151.2, -33.86, 1),
+            ("VIC_PT042", "Melbourne", 144.97, -37.8, 1),
+            ("NSW_PT999", "No forecast", 151.21, -33.87, 0),
+        ]
+    )
+)
+assert set(towns) == {"NSW_PT131", "VIC_PT042"}
+assert bom.nearest_town(towns, SYDNEY) == "NSW_PT131"
+assert bom.nearest_town(towns, MELBOURNE) == "VIC_PT042"
+assert 700 < bom.distance_km(SYDNEY, MELBOURNE) < 725
+try:
+    bom.nearest_town(towns, (52.37, 4.89))
+except bom.NotInAustralia:
+    pass
+else:
+    raise AssertionError("Amsterdam should be rejected")
+
+forecast = """<p><area aac="X"><forecast-period start-time-utc="a"/></area><area aac="NSW_PT131">
+<forecast-period start-time-utc="2026-12-19T13:00:00Z"><element type="forecast_icon_code">3</element>
+<text type="probability_of_precipitation">20%</text></forecast-period></area></p>"""
+assert bom.parse_forecast(forecast, "NSW_PT131") == [
+    {
+        "start": "2026-12-19T13:00:00Z",
+        "forecast_icon_code": "3",
+        "probability_of_precipitation": "20%",
+    }
+]
+
+station = """<station lat="{}" lon="{}" description="{}"><period><level>
+<element type="{}">20.0</element></level></period></station>"""
+observation = (
+    "<p>"
+    + station.format(-33.87, 151.21, "No temperature", "rainfall")
+    + station.format(-33.86, 151.20, "Near", "air_temperature")
+    + station.format(-35.31, 149.20, "Far", "air_temperature")
+    + "</p>"
+)
+assert bom.parse_observation(observation, SYDNEY) == {"station": "Near", "air_temperature": "20.0"}
+assert bom.parse_observation("<p/>", SYDNEY) == {}
+print("ok")
