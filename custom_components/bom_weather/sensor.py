@@ -18,7 +18,6 @@ from homeassistant.const import (
     UnitOfTemperature,
 )
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
-from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.update_coordinator import (
     CoordinatorEntity,
     DataUpdateCoordinator,
@@ -26,7 +25,7 @@ from homeassistant.helpers.update_coordinator import (
 )
 from homeassistant.util import dt as dt_util
 
-from . import nsw_air
+from . import device_info, nsw_air
 from .bom import to_number
 
 _LOGGER = logging.getLogger(__name__)
@@ -145,11 +144,7 @@ class BomSensor(CoordinatorEntity, SensorEntity):
         super().__init__(coordinator or entry.runtime_data)
         self.entity_description = description
         self._attr_unique_id = f"{entry.entry_id}_{description.key}"
-        self._attr_device_info = DeviceInfo(
-            identifiers={("bom_weather", entry.entry_id)},
-            name="BOM Weather",
-            entry_type=DeviceEntryType.SERVICE,
-        )
+        self._attr_device_info = device_info(entry)
 
     @property
     def native_value(self):

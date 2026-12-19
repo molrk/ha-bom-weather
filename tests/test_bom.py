@@ -1,16 +1,19 @@
 """Parser checks. Run with: python3 tests/test_bom.py"""
 
 from datetime import datetime, timezone
+from io import BytesIO
 from pathlib import Path
 import struct
 import sys
 from types import ModuleType
 
+from PIL import Image
+
 # Load the folder as a bare package, so its __init__.py doesn't need Home Assistant.
 package = ModuleType("bom_weather")
 package.__path__ = [str(Path(__file__).parent.parent / "custom_components/bom_weather")]
 sys.modules["bom_weather"] = package
-from bom_weather import bom, nsw_air
+from bom_weather import bom, nsw_air, radar
 
 NOW = datetime(2026, 12, 19, 14, 0, tzinfo=timezone.utc)  # 1 am in Sydney
 SYDNEY, MELBOURNE = (-33.87, 151.21), (-37.81, 144.96)
@@ -118,4 +121,28 @@ assert nsw_air.latest_readings(rows, near, midnight) == {
     "AQC": ("FAIR", "SECOND"),
 }
 assert nsw_air.latest_readings([], near, midnight) == {}
+
+assert next(radar.covering_radars(SYDNEY)) == ("IDR713", "Sydney (Terrey Hills)", 128)
+assert next(radar.covering_radars((-36.75, 144.28)))[::2] == ("IDR022", 256)  # Bendigo
+assert not list(radar.covering_radars((52.37, 4.89)))
+
+frames = [f"/anon/gen/radar/IDR713.T.{t}.png" for t in ("202612191359", "202612191259", "202612191304")]
+assert radar.recent_frames(frames, NOW) == [frames[2], frames[0]]  # oldest first, none over an hour
+
+
+def png(size, colour):
+    out = BytesIO()
+    Image.new("RGBA", size, colour).save(out, "PNG")
+    return out.getvalue()
+
+
+clear, land = png((4, 4), (0, 0, 0, 0)), png((4, 4), "green")
+loop = Image.open(
+    BytesIO(radar.build_loop(png((4, 6), "blue"), [land], [clear, png((4, 4), "red")], [clear]))
+)
+assert (loop.size, loop.n_frames) == ((4, 6), 2)
+assert loop.convert("RGB").getpixel((0, 0)) == (0, 128, 0)  # no rain, so the map shows
+loop.seek(1)
+assert loop.convert("RGB").getpixel((0, 0)) == (255, 0, 0)  # rain covers the map
+assert loop.convert("RGB").getpixel((0, 5)) == (0, 0, 255)  # legend below the map
 print("ok")
