@@ -5,11 +5,14 @@ takes a method, a URL and aiohttp arguments, and returns the decoded JSON or tex
 """
 
 from datetime import datetime, timedelta, timezone
+import logging
 from zoneinfo import ZoneInfo
 
 from . import nsw_air
 from .bom import distance_km
 from .nsw_air import AEST, MAX_AGE, MAX_KM
+
+_LOGGER = logging.getLogger(__name__)
 
 QLD_URL = "https://airquality.des.qld.gov.au/v1/stations"
 QLD_PARAMETERS = {31: "PM2.5", 131: "PM2.5", 18: "PM10"}  # 131 is the smoke sensor network
@@ -55,7 +58,8 @@ def parse_qld(stations, measurements):
     }
     grouped = {}
     for m in measurements:
-        if m["mvalue"] is not None and m["station_id"] in places:
+        # Broken monitors report codes such as -9999. Real readings only dip just below zero.
+        if m["mvalue"] is not None and m["mvalue"] > -100 and m["station_id"] in places:
             values = grouped.setdefault((m["station_id"], m["date_measured"]), {})
             values[QLD_PARAMETERS[m["parameter_id"]]] = float(m["mvalue"])
     return [
@@ -119,10 +123,15 @@ async def from_monitors(request, sites, state, home, now):
         )
         if not isinstance(rows, list):  # the API reports errors as an object
             raise ValueError(f"NSW air quality API error: {rows}")
-        return {
-            code: (value.capitalize() if code == "AQC" else value, name, "the NSW Government")
+        source = "the NSW Government"
+        readings = {
+            code: (value.capitalize() if code == "AQC" else value, name, source)
             for code, (value, name) in nsw_air.latest_readings(rows, near, now).items()
         }
+        if "PM2.5" in readings and "AQC" not in readings:
+            value, name, _ = readings["PM2.5"]
+            readings["AQC"] = (rating({"PM2.5": value}), name, source)
+        return readings
     if state == "NSW":  # BOM counts the ACT as NSW
         records = await request(
             "GET", ACT_URL, params={"$order": "datetime DESC", "$limit": "20"}
@@ -171,3 +180,20 @@ async def from_model(request, home):
         return {}
     where = ("Modelled estimate", "Open-Meteo and CAMS")
     return {"PM2.5": (values["PM2.5"], *where), "AQC": (rating(values), *where)}
+
+
+async def fetch(request, sites, state, home, now):
+    """Return monitor readings, with the estimate for anything they don't cover."""
+    try:
+        readings = await from_monitors(request, sites, state, home, now)
+    except Exception as err:  # whatever goes wrong with a state's feed, the estimate still works
+        _LOGGER.warning("Could not read %s air quality monitors: %r", state, err)
+        readings = {}
+    if len(readings) == 2:
+        return readings
+    try:
+        return {**await from_model(request, home), **readings}
+    except Exception:
+        if readings:
+            return readings
+        raise

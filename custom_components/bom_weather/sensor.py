@@ -107,19 +107,9 @@ async def async_setup_entry(hass, entry, async_add_entities):
         home = (hass.config.latitude, hass.config.longitude)
         state = entry.runtime_data.data["state"]
         try:
-            readings = await air_quality.from_monitors(
-                request, sites, state, home, dt_util.utcnow()
-            )
+            return await air_quality.fetch(request, sites, state, home, dt_util.utcnow())
         except (ClientError, TimeoutError, ValueError) as err:
-            raise UpdateFailed(f"Could not read {state} air quality: {err!r}") from err
-        if len(readings) == len(AIR_QUALITY):
-            return readings
-        try:
-            return {**await air_quality.from_model(request, home), **readings}
-        except (ClientError, TimeoutError, ValueError) as err:
-            if readings:
-                return readings
-            raise UpdateFailed(f"Could not read modelled air quality: {err!r}") from err
+            raise UpdateFailed(f"Could not read air quality: {err!r}") from err
 
     coordinator = DataUpdateCoordinator(
         hass,

@@ -149,12 +149,12 @@ BOM doesn't publish air quality, so these two sensors use other sources:
 | Tasmania | [EPA Tasmania monitors](https://epa.tas.gov.au/) |
 | Victoria, SA, WA and the NT | Modelled estimate from [Open-Meteo](https://open-meteo.com/en/docs/air-quality-api) |
 
-Monitor readings come from the closest one within 50 km that has data from the last 3 hours. If there isn't one, you get the modelled estimate instead. The `station` attribute names the monitor, or says "Modelled estimate".
+Monitor readings come from the closest one within 50 km that has data from the last 3 hours. If there isn't one, or the government site is down, you get the modelled estimate instead. The `station` attribute names the monitor, or says "Modelled estimate".
 
 > [!WARNING]
 > The modelled estimate covers a wide area and can miss local smoke or dust. Don't rely on it for health decisions: check your state's EPA or health department.
 
-In NSW, the rating is the official one. Everywhere else it's worked out from PM2.5 and PM10 (dust) using [Queensland's hourly limits](https://www.qld.gov.au/environment/management/monitoring/air/air-monitoring/air-quality-categories), so it doesn't count ozone or other gases.
+In NSW, the rating is the official one when there is one. Otherwise it's worked out from PM2.5 and PM10 (dust) using [Queensland's hourly limits](https://www.qld.gov.au/environment/management/monitoring/air/air-monitoring/air-quality-categories), so it doesn't count ozone or other gases.
 
 The sensors update every 30 minutes and can take a minute to appear after a restart. For the modelled estimate, your location is sent to Open-Meteo rounded to about 10 km. Open-Meteo's free service is for non-commercial use.
 

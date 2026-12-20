@@ -3,6 +3,7 @@
 import asyncio
 from datetime import datetime, timezone
 from io import BytesIO
+import logging
 from pathlib import Path
 import struct
 import sys
@@ -149,6 +150,7 @@ RESPONSES = {
     "/31/measurements": [
         measured("near", 31, "09", 99),  # too old
         measured("near", 31, "14", None),
+        measured("near", 31, "13", -9999),  # broken monitor
         measured("next", 31, "13", 99),
         measured("next", 31, "14", 5),
     ],
@@ -190,6 +192,38 @@ assert monitors("QLD", BRISBANE) == {
 }
 assert monitors("NSW", CIVIC)["AQC"] == ("Poor", "Civic", "the ACT Government")
 assert monitors("TAS", HOBART)["PM2.5"] == (1, "Hobart", "EPA Tasmania")
+
+# A monitor reading without an official rating must not be paired with the estimate's rating.
+RESPONSES["get_Observations"] = [row(3, "PM2.5", 24, 80.0)]
+assert monitors("NSW", SYDNEY)["AQC"] == ("Very poor", "CLOSEST", "the NSW Government")
+
+
+def fetch(request, state, home):
+    return asyncio.run(air_quality.fetch(request, {}, state, home, midnight))
+
+
+async def monitors_down(method, url, **kwargs):
+    if "open-meteo" not in url:
+        raise OSError("down")
+    return await request(method, url)
+
+
+async def model_down(method, url, **kwargs):
+    if "open-meteo" in url:
+        raise OSError("down")
+    return await request(method, url)
+
+
+logging.disable()
+assert fetch(monitors_down, "QLD", BRISBANE)["PM2.5"][1] == "Modelled estimate"
+assert fetch(model_down, "QLD", BRISBANE) == monitors("QLD", BRISBANE)
+try:
+    fetch(model_down, "VIC", MELBOURNE)
+    raise AssertionError("a failure with nothing to show must be reported")
+except OSError:
+    pass
+logging.disable(logging.NOTSET)
+
 assert monitors("QLD", MELBOURNE) == monitors("VIC", MELBOURNE) == {}
 assert asyncio.run(air_quality.from_model(request, MELBOURNE)) == {
     "PM2.5": (4.2, "Modelled estimate", "Open-Meteo and CAMS"),
