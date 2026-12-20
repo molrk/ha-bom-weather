@@ -1,27 +1,48 @@
+<div align="center">
+
+<img src="https://raw.githubusercontent.com/molrk/ha-bom-weather/main/docs/logo.png" alt="Pixel art sun behind a rain cloud" width="160">
+
 # BOM Weather for Home Assistant
 
-Weather from the Australian Bureau of Meteorology for your Home Assistant home location:
+**Live Australian weather from the Bureau of Meteorology, for your home location.**
 
-- Current conditions and a 7-day forecast
-- Live rain radar
-- Separate sensors for temperature, humidity, rain, wind and more
-- Air quality and PM2.5 (NSW only)
+[![Validate](https://github.com/molrk/ha-bom-weather/actions/workflows/validate.yml/badge.svg?branch=main)](https://github.com/molrk/ha-bom-weather/actions/workflows/validate.yml) [![Home Assistant 2025.1+](https://img.shields.io/badge/Home%20Assistant-2025.1%2B-5b8db8)](https://www.home-assistant.io) [![HACS: custom repository](https://img.shields.io/badge/HACS-custom-f9b233)](https://hacs.xyz) [![Licence: MIT](https://img.shields.io/badge/licence-MIT-41698f)](https://github.com/molrk/ha-bom-weather/blob/main/LICENSE)
+
+[Installation](#installation) &nbsp;•&nbsp; [Dashboard](#add-it-to-your-dashboard) &nbsp;•&nbsp; [Air quality](#air-quality-nsw-only) &nbsp;•&nbsp; [Updating](#updating) &nbsp;•&nbsp; [Troubleshooting](#troubleshooting)
+
+</div>
+
+<br>
+
+| | What you get |
+|:---:|---|
+| ⛅ | **Forecast:** current conditions and a 7-day forecast |
+| 🌧️ | **Radar:** live rain radar |
+| 🌡️ | **Sensors:** separate sensors for temperature, humidity, rain, wind and more |
+| 🍃 | **Air quality:** rating and PM2.5 (NSW only) |
 
 It works Australia-wide and has no settings to fill in. It picks the closest forecast town, weather station and radar, and follows along if you change your home location.
 
+<br>
+
 ## Installation
 
-### Before you start
-
-- Check your home location under **Settings > System > General**. It must be in Australia.
-- You need a free [GitHub](https://github.com) account. Home Assistant asks you to connect it when you add a repository by link.
-- Check your Home Assistant version under **Settings > About**. From 2026.11, use the built-in Marketplace. On older versions, use HACS.
+> [!IMPORTANT]
+> **Before you start**
+>
+> - Check your home location under **Settings > System > General**. It must be in Australia.
+> - You need a free [GitHub](https://github.com) account. Home Assistant asks you to connect it when you add a repository by link.
+> - Check your Home Assistant version under **Settings > About**. From 2026.11, use the built-in Marketplace. On older versions, use HACS.
 
 ### Step 1: Install it
 
 #### Home Assistant 2026.11 or later (Marketplace)
 
+<div align="center">
+
 [![Open this repository in the Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=molrk&repository=ha-bom-weather&category=integration)
+
+</div>
 
 Click the button, or do it by hand:
 
@@ -33,7 +54,10 @@ Click the button, or do it by hand:
 
 The setup page usually opens by itself. If Home Assistant asks for a restart, do that first.
 
-#### Older versions (HACS)
+<details>
+<summary><b>Older versions (HACS)</b></summary>
+
+<br>
 
 You need [HACS](https://hacs.xyz/docs/use/) installed.
 
@@ -44,9 +68,15 @@ You need [HACS](https://hacs.xyz/docs/use/) installed.
 5. Search for **BOM Weather**, open it, select **Download** and confirm.
 6. Go to **Settings > System**, open the power menu in the top right and choose **Restart Home Assistant**. The integration won't show up in the next step until you do this.
 
+</details>
+
 ### Step 2: Add the integration
 
+<div align="center">
+
 [![Add the integration](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=bom_weather)
+
+</div>
 
 Click the button, or do it by hand:
 
@@ -55,6 +85,8 @@ Click the button, or do it by hand:
 3. Select **Submit**.
 
 The radar and air quality can take up to a minute to appear. Now add them to a dashboard.
+
+<br>
 
 ## Add it to your dashboard
 
@@ -100,6 +132,8 @@ entities:
   - sensor.bom_weather_chance_of_rain
 ```
 
+<br>
+
 ## Air quality (NSW only)
 
 BOM doesn't publish air quality, so homes in NSW also get two sensors from the [NSW Government's monitors](https://www.airquality.nsw.gov.au/):
@@ -109,9 +143,13 @@ BOM doesn't publish air quality, so homes in NSW also get two sensors from the [
 
 Each uses the closest monitor within 50 km that has data from the last 3 hours, and names it in the `station` attribute. They update every 30 minutes and can take a minute to appear after a restart. With no monitor in range, such as in Canberra, they show "Unknown". If you move to or from NSW, reload the integration.
 
+<br>
+
 ## Updating
 
 Updates appear under **Settings > Updates**. Install the **BOM Weather** update, then restart Home Assistant. Keep GitHub connected, because Home Assistant needs it to check for new versions.
+
+<br>
 
 ## Troubleshooting
 
@@ -126,10 +164,20 @@ Updates appear under **Settings > Updates**. Install the **BOM Weather** update,
 
 To remove it, delete **BOM Weather** under **Settings > Devices & services**, then uninstall it from the Marketplace (or remove it from HACS) and restart.
 
+<br>
+
 ## Good to know
 
 - Weather refreshes every 15 minutes from BOM's public FTP feed, so Home Assistant needs outgoing FTP access.
 - The current condition (sunny, rainy and so on) is today's forecast. Temperature, wind and humidity are live station readings.
 - Late in the day BOM stops publishing today's high and low, so the card shows a dash and the forecast high sensor shows "Unknown".
 
+---
+
+<div align="center">
+<sub>
+
 Not affiliated with or endorsed by the Bureau of Meteorology. Weather data is © Commonwealth of Australia, Bureau of Meteorology. Air quality data is © State of New South Wales, used under a Creative Commons Attribution licence.
+
+</sub>
+</div>
