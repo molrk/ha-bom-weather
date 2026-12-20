@@ -8,7 +8,7 @@
 
 [![Validate](https://github.com/molrk/ha-bom-weather/actions/workflows/validate.yml/badge.svg?branch=main)](https://github.com/molrk/ha-bom-weather/actions/workflows/validate.yml) [![Home Assistant 2025.1+](https://img.shields.io/badge/Home%20Assistant-2025.1%2B-5b8db8)](https://www.home-assistant.io) [![HACS: custom repository](https://img.shields.io/badge/HACS-custom-f9b233)](https://hacs.xyz) [![Licence: MIT](https://img.shields.io/badge/licence-MIT-41698f)](https://github.com/molrk/ha-bom-weather/blob/main/LICENSE)
 
-[Installation](#installation) &nbsp;•&nbsp; [Dashboard](#add-it-to-your-dashboard) &nbsp;•&nbsp; [Air quality](#air-quality) &nbsp;•&nbsp; [Updating](#updating) &nbsp;•&nbsp; [Troubleshooting](#troubleshooting)
+[Installation](#installation) &nbsp;•&nbsp; [Dashboard](#add-it-to-your-dashboard) &nbsp;•&nbsp; [Warnings](#warnings) &nbsp;•&nbsp; [Air quality](#air-quality) &nbsp;•&nbsp; [Updating](#updating) &nbsp;•&nbsp; [Troubleshooting](#troubleshooting)
 
 </div>
 
@@ -19,6 +19,10 @@
 | ⛅ | **Forecast:** current conditions and a 7-day forecast |
 | 🌧️ | **Radar:** live rain radar |
 | 🌡️ | **Sensors:** separate sensors for temperature, humidity, rain, wind and more |
+| ⚠️ | **Warnings:** heatwave, fire weather, marine wind and other BOM warnings for your area |
+| 🔥 | **Fire danger:** the official rating for your fire district |
+| 🧴 | **UV:** today's UV index and when to use sun protection |
+| 🌊 | **Coast:** wind, seas and swell, if you live near the water |
 | 🍃 | **Air quality:** rating and PM2.5 for every state and territory ([estimated](#victoria-sa-wa-and-the-nt) in Victoria, SA, WA and the NT) |
 
 It works Australia-wide and has no settings to fill in. It picks the closest forecast town, weather station and radar, and follows along if you change your home location.
@@ -120,7 +124,9 @@ It shows the last hour of rain from the closest working radar, as a loop, and re
 Each value is its own sensor, for tiles, gauges, graphs and automations. Find them under **Settings > Devices & services > BOM Weather**:
 
 - **Live from the station:** temperature, feels like, dew point, humidity, pressure, wind speed, wind gust, wind direction, rain since 9am
-- **Today's forecast:** chance of rain, forecast high, forecast summary
+- **Today's forecast:** chance of rain, expected rain, forecast high, forecast summary
+- **Fire danger and UV:** fire danger rating, UV index, sun protection times
+- **Coast (homes near the water only):** coastal wind, seas and swell
 - **Air quality:** air quality rating, PM2.5
 
 ```yaml
@@ -131,6 +137,45 @@ entities:
   - sensor.bom_weather_rain_since_9am
   - sensor.bom_weather_chance_of_rain
 ```
+
+The fire, UV and coast sensors also list the next few days in their `forecast` attribute.
+
+<br>
+
+## Warnings
+
+> [!CAUTION]
+> Don't rely on this for your safety. Warnings can arrive up to 15 minutes late, or not at all. Use [BOM's warnings page](http://www.bom.gov.au/australia/warnings/), your state's emergency app and ABC local radio. In an emergency, call **000**.
+
+- `binary_sensor.bom_weather_warning` turns on while BOM has a current warning for your area.
+- `binary_sensor.bom_weather_marine_warning` does the same for wind warnings on your stretch of water. You only get it if you live near the coast.
+
+Both list each warning's title, severity, start and end times in the `warnings` attribute. A warning counts from when BOM issues it, which can be the day before it starts. If BOM's warnings can't be read, the sensors show "Unknown" rather than "Safe".
+
+To get a phone alert for each new warning, use your own phone's notify action here:
+
+```yaml
+alias: BOM warning alert
+triggers:
+  - trigger: state
+    entity_id: binary_sensor.bom_weather_warning
+    attribute: warnings
+conditions:
+  - condition: state
+    entity_id: binary_sensor.bom_weather_warning
+    state: "on"
+actions:
+  - action: notify.mobile_app_your_phone
+    data:
+      title: BOM warning
+      message: >
+        {{ state_attr('binary_sensor.bom_weather_warning', 'warnings')
+           | map(attribute='title') | join(', ') }}
+```
+
+**What's covered:** heatwave, fire weather and marine wind warnings have been tested with live data. Severe storm warnings should work the same way if BOM includes them in its free feed, but none were current when this was tested (December 2026). **Flood and tropical cyclone warnings aren't covered.**
+
+**How your area is picked:** you get warnings for every BOM district with a town within 25 km of home, so near a border you may get your neighbours' too. The fire danger rating is for the closest town's fire district, which can be the wrong one if you live near a boundary. Check your state fire service for your official rating and any total fire bans.
 
 <br>
 
@@ -198,6 +243,8 @@ To remove it, delete **BOM Weather** under **Settings > Devices & services**, th
 
 - Weather refreshes every 15 minutes from BOM's public FTP feed, so Home Assistant needs outgoing FTP access.
 - The current condition (sunny, rainy and so on) is today's forecast. Temperature, wind and humidity are live station readings.
+- Home Assistant only adds the coast sensors when the integration loads. If you move to or from the coast, reload it.
+- In some states, BOM's afternoon fire danger update leaves out the current day. The sensor keeps today's rating, but if you restart Home Assistant in the evening it can show "Unknown" until midnight.
 - Late in the day BOM stops publishing today's high and low, so the card shows a dash and the forecast high sensor shows "Unknown".
 
 ---

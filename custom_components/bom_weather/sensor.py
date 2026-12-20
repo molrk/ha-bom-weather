@@ -12,6 +12,7 @@ from homeassistant.components.sensor import (
 )
 from homeassistant.const import (
     PERCENTAGE,
+    UV_INDEX,
     UnitOfPrecipitationDepth,
     UnitOfPressure,
     UnitOfSpeed,
@@ -26,7 +27,7 @@ from homeassistant.helpers.update_coordinator import (
 from homeassistant.util import dt as dt_util
 
 from . import air_quality, device_info
-from .bom import to_number
+from .bom import is_today, to_number
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -78,6 +79,27 @@ TODAY = [
         suggested_display_precision=0,
     ),
     SensorEntityDescription(key="precis", name="Forecast", icon="mdi:text"),
+    SensorEntityDescription(
+        key="precipitation_range", name="Expected rain", icon="mdi:weather-pouring"
+    ),
+]
+FIRE = [SensorEntityDescription(key="fire_danger", name="Fire danger", icon="mdi:fire-alert")]
+UV = [
+    SensorEntityDescription(
+        key="uv_index",
+        name="UV index",
+        native_unit_of_measurement=UV_INDEX,
+        suggested_display_precision=0,
+        icon="mdi:sun-wireless",
+    ),
+    SensorEntityDescription(
+        key="sun_protection", name="Sun protection", icon="mdi:sunglasses"
+    ),
+]
+COAST = [
+    SensorEntityDescription(key="forecast_winds", name="Coastal wind", icon="mdi:windsock"),
+    SensorEntityDescription(key="forecast_seas", name="Coastal seas", icon="mdi:waves"),
+    SensorEntityDescription(key="forecast_swell1", name="Coastal swell", icon="mdi:wave"),
 ]
 # Keys are the NSW air quality API's parameter codes, used for every source.
 AIR_QUALITY = [
@@ -89,6 +111,14 @@ AIR_QUALITY = [
 async def async_setup_entry(hass, entry, async_add_entities):
     """Add the sensors."""
     async_add_entities(BomSensor(entry, description) for description in OBSERVED + TODAY)
+    daily = {"fire": FIRE, "uv": UV}
+    if entry.runtime_data.data["is_coastal"]:
+        daily["coast"] = COAST
+    async_add_entities(
+        DailySensor(entry, description, source)
+        for source, descriptions in daily.items()
+        for description in descriptions
+    )
 
     session = async_get_clientsession(hass)
     sites = {}
@@ -150,6 +180,39 @@ class BomSensor(CoordinatorEntity, SensorEntity):
         if self.entity_description.native_unit_of_measurement:
             return to_number(value)
         return value
+
+
+class DailySensor(BomSensor):
+    """Today's value from one of BOM's other daily forecasts."""
+
+    _unrecorded_attributes = frozenset({"forecast"})
+
+    def __init__(self, entry, description, source):
+        """Set up the sensor."""
+        super().__init__(entry, description)
+        self._source = source
+
+    @property
+    def native_value(self):
+        """Return today's value, or None when BOM leaves it out."""
+        days = self.coordinator.data[self._source]
+        today = days[0] if days and is_today(days[0], dt_util.utcnow()) else {}
+        value = today.get(self.entity_description.key)
+        if self.entity_description.native_unit_of_measurement:
+            return to_number(value)
+        # Home Assistant rejects longer states. The attribute has the full text.
+        return value if value is None or len(value) <= 255 else f"{value[:254]}…"
+
+    @property
+    def extra_state_attributes(self):
+        """Return every day's value."""
+        key = self.entity_description.key
+        return {
+            "forecast": [
+                {"start": day["start"], "value": day.get(key)}
+                for day in self.coordinator.data[self._source]
+            ]
+        }
 
 
 class AirQualitySensor(BomSensor):

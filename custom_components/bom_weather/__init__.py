@@ -13,7 +13,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from .bom import BomClient, NotInAustralia
 
 _LOGGER = logging.getLogger(__name__)
-PLATFORMS = [Platform.IMAGE, Platform.SENSOR, Platform.WEATHER]
+PLATFORMS = [Platform.BINARY_SENSOR, Platform.IMAGE, Platform.SENSOR, Platform.WEATHER]
 
 
 def device_info(entry: ConfigEntry) -> DeviceInfo:
