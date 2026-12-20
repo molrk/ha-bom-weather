@@ -8,7 +8,7 @@
 
 [![Validate](https://github.com/molrk/ha-bom-weather/actions/workflows/validate.yml/badge.svg?branch=main)](https://github.com/molrk/ha-bom-weather/actions/workflows/validate.yml) [![Home Assistant 2025.1+](https://img.shields.io/badge/Home%20Assistant-2025.1%2B-5b8db8)](https://www.home-assistant.io) [![HACS: custom repository](https://img.shields.io/badge/HACS-custom-f9b233)](https://hacs.xyz) [![Licence: MIT](https://img.shields.io/badge/licence-MIT-41698f)](https://github.com/molrk/ha-bom-weather/blob/main/LICENSE)
 
-[Installation](#installation) &nbsp;•&nbsp; [Dashboard](#add-it-to-your-dashboard) &nbsp;•&nbsp; [Air quality](#air-quality-nsw-only) &nbsp;•&nbsp; [Updating](#updating) &nbsp;•&nbsp; [Troubleshooting](#troubleshooting)
+[Installation](#installation) &nbsp;•&nbsp; [Dashboard](#add-it-to-your-dashboard) &nbsp;•&nbsp; [Air quality](#air-quality) &nbsp;•&nbsp; [Updating](#updating) &nbsp;•&nbsp; [Troubleshooting](#troubleshooting)
 
 </div>
 
@@ -19,7 +19,7 @@
 | ⛅ | **Forecast:** current conditions and a 7-day forecast |
 | 🌧️ | **Radar:** live rain radar |
 | 🌡️ | **Sensors:** separate sensors for temperature, humidity, rain, wind and more |
-| 🍃 | **Air quality:** rating and PM2.5 (NSW only) |
+| 🍃 | **Air quality:** rating and PM2.5 for every state and territory |
 
 It works Australia-wide and has no settings to fill in. It picks the closest forecast town, weather station and radar, and follows along if you change your home location.
 
@@ -121,7 +121,7 @@ Each value is its own sensor, for tiles, gauges, graphs and automations. Find th
 
 - **Live from the station:** temperature, feels like, dew point, humidity, pressure, wind speed, wind gust, wind direction, rain since 9am
 - **Today's forecast:** chance of rain, forecast high, forecast summary
-- **Air quality (NSW only):** air quality rating, PM2.5
+- **Air quality:** air quality rating, PM2.5
 
 ```yaml
 type: entities
@@ -134,14 +134,29 @@ entities:
 
 <br>
 
-## Air quality (NSW only)
+## Air quality
 
-BOM doesn't publish air quality, so homes in NSW also get two sensors from the [NSW Government's monitors](https://www.airquality.nsw.gov.au/):
+BOM doesn't publish air quality, so these two sensors use other sources:
 
-- `sensor.bom_weather_air_quality`: the official rating, such as Good, Fair or Poor. NSW uses ratings instead of an AQI number.
-- `sensor.bom_weather_pm2_5`: the hourly average in µg/m³.
+- `sensor.bom_weather_air_quality`: a rating, from Good, Fair, Poor and Very poor to Extremely poor. Australia uses ratings instead of an AQI number.
+- `sensor.bom_weather_pm2_5`: fine particles (smoke, for example) in µg/m³.
 
-Each uses the closest monitor within 50 km that has data from the last 3 hours, and names it in the `station` attribute. They update every 30 minutes and can take a minute to appear after a restart. With no monitor in range, such as in Canberra, they show "Unknown". If you move to or from NSW, reload the integration.
+| Where you live | Source |
+|---|---|
+| NSW | [NSW Government monitors](https://www.airquality.nsw.gov.au/) |
+| ACT | [ACT Government monitors](https://www.data.act.gov.au/Environment/Air-Quality-Monitoring-Data/94a5-zqnn) |
+| Queensland | [Queensland Government monitors](https://apps.des.qld.gov.au/air-quality/) |
+| Tasmania | [EPA Tasmania monitors](https://epa.tas.gov.au/) |
+| Victoria, SA, WA and the NT | Modelled estimate from [Open-Meteo](https://open-meteo.com/en/docs/air-quality-api) |
+
+Monitor readings come from the closest one within 50 km that has data from the last 3 hours. If there isn't one, you get the modelled estimate instead. The `station` attribute names the monitor, or says "Modelled estimate".
+
+> [!WARNING]
+> The modelled estimate covers a wide area and can miss local smoke or dust. Don't rely on it for health decisions: check your state's EPA or health department.
+
+In NSW, the rating is the official one. Everywhere else it's worked out from PM2.5 and PM10 (dust) using [Queensland's hourly limits](https://www.qld.gov.au/environment/management/monitoring/air/air-monitoring/air-quality-categories), so it doesn't count ozone or other gases.
+
+The sensors update every 30 minutes and can take a minute to appear after a restart. For the modelled estimate, your location is sent to Open-Meteo rounded to about 10 km. Open-Meteo's free service is for non-commercial use.
 
 <br>
 
@@ -176,6 +191,6 @@ To remove it, delete **BOM Weather** under **Settings > Devices & services**, th
 
 <div align="center">
 
-Not affiliated with or endorsed by the Bureau of Meteorology. Weather data is © Commonwealth of Australia, Bureau of Meteorology. Air quality data is © State of New South Wales, used under a Creative Commons Attribution licence.
+Not affiliated with or endorsed by the Bureau of Meteorology. Weather data is © Commonwealth of Australia, Bureau of Meteorology. Air quality data is © State of New South Wales, Australian Capital Territory, State of Queensland and EPA Tasmania, and from Open-Meteo and the Copernicus Atmosphere Monitoring Service (CAMS), used under Creative Commons licences.
 
 </div>

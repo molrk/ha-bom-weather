@@ -1,5 +1,6 @@
 """Parser checks. Run with: python3 tests/test_bom.py"""
 
+import asyncio
 from datetime import datetime, timezone
 from io import BytesIO
 from pathlib import Path
@@ -13,7 +14,7 @@ from PIL import Image
 package = ModuleType("bom_weather")
 package.__path__ = [str(Path(__file__).parent.parent / "custom_components/bom_weather")]
 sys.modules["bom_weather"] = package
-from bom_weather import bom, nsw_air, radar
+from bom_weather import air_quality, bom, nsw_air, radar
 
 NOW = datetime(2026, 12, 19, 14, 0, tzinfo=timezone.utc)  # 1 am in Sydney
 SYDNEY, MELBOURNE = (-33.87, 151.21), (-37.81, 144.96)
@@ -121,6 +122,79 @@ assert nsw_air.latest_readings(rows, near, midnight) == {
     "AQC": ("FAIR", "SECOND"),
 }
 assert nsw_air.latest_readings([], near, midnight) == {}
+
+assert air_quality.rating({"PM2.5": 12.54}) == "Good"  # compared to one decimal place
+assert air_quality.rating({"PM2.5": 12.6, "PM10": 20}) == "Fair"
+assert air_quality.rating({"PM2.5": 3, "PM10": 601}) == "Extremely poor"  # dust storm
+
+BRISBANE, HOBART, CIVIC = (-27.47, 153.03), (-42.88, 147.33), (-35.28, 149.13)
+
+
+def measured(station, parameter, hour, value):
+    return {
+        "station_id": station,
+        "parameter_id": parameter,
+        "date_measured": f"2026-12-19T{hour}:00:00.000Z",
+        "mvalue": value,
+    }
+
+
+RESPONSES = {
+    "get_SiteDetails": sites,
+    "get_Observations": rows,
+    "/stations": [
+        {"station_id": i, "station_name": i.upper(), "latitude": lat, "longitude": 153.03}
+        for i, lat in (("near", -27.47), ("next", -27.6), ("far", -20.0))
+    ],
+    "/31/measurements": [
+        measured("near", 31, "09", 99),  # too old
+        measured("near", 31, "14", None),
+        measured("next", 31, "13", 99),
+        measured("next", 31, "14", 5),
+    ],
+    "/131/measurements": [measured("far", 131, "14", 1)],
+    "/18/measurements": [measured("next", 18, "14", 150), measured("near", 18, "14", 1)],
+    "94a5-zqnn.json": [
+        {
+            "name": "Civic",
+            "gps": {"latitude": "-35.285", "longitude": "149.131"},
+            "datetime": "2026-12-20T01:00:00.000",  # daylight saving, so 14:00 UTC
+            "pm2_5_1_hr": "30",
+        }
+    ],
+    # Created just after midnight, so the first station's reading is from the day before.
+    "particle_data.txt": """# File production initiated at YYYYMMDD:20261220, HHMMSS: 002706 (AEST).
+    HT, 235007,   1,   4, -42.855, 147.315,  11, Hobart
+    GO, 999999, -99, -99,     -99,     -99, NaN, Glenorchy
+    MT, 002006, -99,   5, -42.88,  147.33, 106, Old Beach
+""",
+    "air-quality-api.open-meteo.com/v1/air-quality": {"current": {"pm2_5": 4.2, "pm10": 5.0}},
+}
+
+
+async def request(method, url, **kwargs):
+    return next(RESPONSES[end] for end in RESPONSES if url.endswith(end))
+
+
+def monitors(state, home):
+    return asyncio.run(air_quality.from_monitors(request, {}, state, home, midnight))
+
+
+assert monitors("NSW", SYDNEY) == {
+    "PM2.5": (7.5, "CLOSEST", "the NSW Government"),
+    "AQC": ("Fair", "SECOND", "the NSW Government"),
+}
+assert monitors("QLD", BRISBANE) == {
+    "PM2.5": (5, "NEXT", "the Queensland Government"),
+    "AQC": ("Poor", "NEXT", "the Queensland Government"),
+}
+assert monitors("NSW", CIVIC)["AQC"] == ("Poor", "Civic", "the ACT Government")
+assert monitors("TAS", HOBART)["PM2.5"] == (1, "Hobart", "EPA Tasmania")
+assert monitors("QLD", MELBOURNE) == monitors("VIC", MELBOURNE) == {}
+assert asyncio.run(air_quality.from_model(request, MELBOURNE)) == {
+    "PM2.5": (4.2, "Modelled estimate", "Open-Meteo and CAMS"),
+    "AQC": ("Good", "Modelled estimate", "Open-Meteo and CAMS"),
+}
 
 assert next(radar.covering_radars(SYDNEY)) == ("IDR713", "Sydney (Terrey Hills)", 128)
 assert next(radar.covering_radars((-36.75, 144.28)))[::2] == ("IDR022", 256)  # Bendigo
