@@ -232,7 +232,7 @@ Updates appear under **Settings > Updates**. Install the **BOM Weather** update,
 | **BOM Weather** isn't in the **Add integration** list | Restart Home Assistant, then refresh your browser. |
 | "Your Home Assistant home location is not near any Bureau of Meteorology forecast town" | Set your home location under **Settings > System > General**, then add the integration again. |
 | "Could not read the Bureau of Meteorology FTP feed" | Your network or firewall is blocking outgoing FTP. Allow connections to `ftp.bom.gov.au`. |
-| A sensor shows "Unknown" | Your station doesn't measure that value, or BOM briefly left it out. The forecast high is also unknown in the evening. |
+| A sensor shows "Unknown" | Your station doesn't measure that value, or BOM briefly left it out. The forecast high is also unknown if you first install this in the evening. |
 | The radar is unavailable | Wait a few minutes. If it stays that way, no working radar covers your location. |
 
 To remove it, delete **BOM Weather** under **Settings > Devices & services**, then uninstall it from the Marketplace (or remove it from HACS) and restart.
@@ -245,7 +245,7 @@ To remove it, delete **BOM Weather** under **Settings > Devices & services**, th
 - The current condition (sunny, rainy and so on) is today's forecast. Temperature, wind and humidity are live station readings.
 - Home Assistant only adds the coast sensors when the integration loads. If you move to or from the coast, reload it.
 - In some states, BOM's afternoon fire danger update leaves out the current day. The sensor keeps today's rating, but if you restart Home Assistant in the evening it can show "Unknown" until midnight.
-- Late in the day BOM stops publishing today's high and low, so the card shows a dash and the forecast high sensor shows "Unknown".
+- Late in the day BOM stops publishing today's high and low, so the card shows a dash. The forecast high sensor keeps today's value until midnight.
 
 ---
 

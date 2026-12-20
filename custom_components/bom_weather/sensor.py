@@ -19,6 +19,7 @@ from homeassistant.const import (
     UnitOfTemperature,
 )
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.restore_state import RestoredExtraData, RestoreEntity
 from homeassistant.helpers.update_coordinator import (
     CoordinatorEntity,
     DataUpdateCoordinator,
@@ -110,7 +111,12 @@ AIR_QUALITY = [
 
 async def async_setup_entry(hass, entry, async_add_entities):
     """Add the sensors."""
-    async_add_entities(BomSensor(entry, description) for description in OBSERVED + TODAY)
+    async_add_entities(
+        (ForecastHigh if description.key == "air_temperature_maximum" else BomSensor)(
+            entry, description
+        )
+        for description in OBSERVED + TODAY
+    )
     daily = {"fire": FIRE, "uv": UV}
     if entry.runtime_data.data["is_coastal"]:
         daily["coast"] = COAST
@@ -180,6 +186,31 @@ class BomSensor(CoordinatorEntity, SensorEntity):
         if self.entity_description.native_unit_of_measurement:
             return to_number(value)
         return value
+
+
+class ForecastHigh(BomSensor, RestoreEntity):
+    """Today's high, kept until midnight because BOM stops publishing it in the afternoon."""
+
+    _kept = {}
+
+    async def async_added_to_hass(self):
+        """Pick up today's high from before a restart."""
+        await super().async_added_to_hass()
+        if last := await self.async_get_last_extra_data():
+            self._kept = last.as_dict()
+
+    @property
+    def extra_restore_state_data(self):
+        """Save the high with its date, so it is never shown on another day."""
+        return RestoredExtraData(self._kept)
+
+    @property
+    def native_value(self):
+        """Return BOM's value, or the last one it gave today."""
+        today = dt_util.now().date().isoformat()
+        if (value := super().native_value) is not None:
+            self._kept = {"date": today, "value": value}
+        return self._kept.get("value") if self._kept.get("date") == today else None
 
 
 class DailySensor(BomSensor):
