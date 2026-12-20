@@ -175,9 +175,7 @@ To remove it, delete **BOM Weather** under **Settings > Devices & services**, th
 ---
 
 <div align="center">
-<sub>
 
 Not affiliated with or endorsed by the Bureau of Meteorology. Weather data is © Commonwealth of Australia, Bureau of Meteorology. Air quality data is © State of New South Wales, used under a Creative Commons Attribution licence.
 
-</sub>
 </div>
