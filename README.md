@@ -19,7 +19,7 @@
 | ⛅ | **Forecast:** current conditions and a 7-day forecast |
 | 🌧️ | **Radar:** live rain radar |
 | 🌡️ | **Sensors:** separate sensors for temperature, humidity, rain, wind and more |
-| 🍃 | **Air quality:** rating and PM2.5 for every state and territory |
+| 🍃 | **Air quality:** rating and PM2.5 for every state and territory ([estimated](#victoria-sa-wa-and-the-nt) in Victoria, SA, WA and the NT) |
 
 It works Australia-wide and has no settings to fill in. It picks the closest forecast town, weather station and radar, and follows along if you change your home location.
 
@@ -151,12 +151,25 @@ BOM doesn't publish air quality, so these two sensors use other sources:
 
 Monitor readings come from the closest one within 50 km that has data from the last 3 hours. If there isn't one, or the government site is down, you get the modelled estimate instead. The `station` attribute names the monitor, or says "Modelled estimate".
 
-> [!WARNING]
-> The modelled estimate covers a wide area and can miss local smoke or dust. Don't rely on it for health decisions: check your state's EPA or health department.
-
 In NSW, the rating is the official one when there is one. Otherwise it's worked out from PM2.5 and PM10 (dust) using [Queensland's hourly limits](https://www.qld.gov.au/environment/management/monitoring/air/air-monitoring/air-quality-categories), so it doesn't count ozone or other gases.
 
 The sensors update every 30 minutes and can take a minute to appear after a restart. For the modelled estimate, your location is sent to Open-Meteo rounded to about 10 km. Open-Meteo's free service is for non-commercial use.
+
+### Victoria, SA, WA and the NT
+
+> [!WARNING]
+> Readings here are modelled estimates, not measurements. They cover a wide area and can miss local smoke or dust. Don't rely on them for health decisions: check the official site below.
+
+These places do have government monitors, but this integration can't read them:
+
+| Where | Why it's an estimate | Official readings |
+|---|---|---|
+| Victoria | The data feed needs a personal API key | [EPA Victoria AirWatch](https://www.epa.vic.gov.au/airwatch) |
+| SA | The data feed blocks Home Assistant | [EPA South Australia](https://www.epa.sa.gov.au/environmental_info/air_quality/new-air-quality-monitoring) |
+| WA | The website blocks automated access | [WA air quality index](https://www.der.wa.gov.au/your-environment/air/air-quality-index) |
+| NT | The monitoring site didn't respond when last checked (December 2026) | [NT EPA air quality](https://ntepa.nt.gov.au/your-environment/air-quality/air-quality-monitoring) |
+
+The warning also applies in other states whenever `station` says "Modelled estimate".
 
 <br>
 
