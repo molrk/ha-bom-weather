@@ -25,7 +25,7 @@ from homeassistant.helpers.update_coordinator import (
 )
 from homeassistant.util import dt as dt_util
 
-from . import device_info, nsw_air
+from . import air_quality, device_info
 from .bom import to_number
 
 _LOGGER = logging.getLogger(__name__)
@@ -79,7 +79,7 @@ TODAY = [
     ),
     SensorEntityDescription(key="precis", name="Forecast", icon="mdi:text"),
 ]
-# Keys are the NSW air quality API's parameter codes.
+# Keys are the NSW air quality API's parameter codes, used for every source.
 AIR_QUALITY = [
     SensorEntityDescription(key="AQC", name="Air quality", icon="mdi:air-filter"),
     _measurement("PM2.5", "PM2.5", "µg/m³", SensorDeviceClass.PM25),
@@ -89,48 +89,40 @@ AIR_QUALITY = [
 async def async_setup_entry(hass, entry, async_add_entities):
     """Add the sensors."""
     async_add_entities(BomSensor(entry, description) for description in OBSERVED + TODAY)
-    if entry.runtime_data.data["state"] != "NSW":  # includes the ACT
-        return
 
-    sites = []
+    session = async_get_clientsession(hass)
+    sites = {}
+
+    async def request(method, url, **kwargs):
+        # The NSW API can take half a minute.
+        async with session.request(
+            method, url, timeout=ClientTimeout(total=120), raise_for_status=True, **kwargs
+        ) as response:
+            if response.content_type == "text/plain":
+                return await response.text()
+            # Queensland labels its JSON as HTML.
+            return await response.json(content_type=None)
 
     async def update_air_quality():
-        session = async_get_clientsession(hass)
-        timeout = ClientTimeout(total=120)
         home = (hass.config.latitude, hass.config.longitude)
-        now = dt_util.utcnow()
+        state = entry.runtime_data.data["state"]
         try:
-            if not sites:
-                async with session.get(
-                    f"{nsw_air.URL}get_SiteDetails", timeout=timeout, raise_for_status=True
-                ) as response:
-                    sites.extend(await response.json())
-            if not (near := nsw_air.nearest_sites(sites, home)):
-                return {}
-            async with session.post(
-                f"{nsw_air.URL}get_Observations",
-                json=nsw_air.build_query(near, now),
-                timeout=timeout,
-                raise_for_status=True,
-            ) as response:
-                rows = await response.json()
-        except (ClientError, TimeoutError) as err:
-            raise UpdateFailed(f"Could not read NSW air quality: {err!r}") from err
-        if not isinstance(rows, list):  # the API reports errors as an object
-            raise UpdateFailed(f"NSW air quality API error: {rows}")
-        return nsw_air.latest_readings(rows, near, now)
+            return await air_quality.fetch(request, sites, state, home, dt_util.utcnow())
+        except (ClientError, TimeoutError, ValueError) as err:
+            # The full error has the home's rounded location in its URL, so keep it out of the log.
+            raise UpdateFailed(f"Could not read air quality: {type(err).__name__}") from err
 
-    air_quality = DataUpdateCoordinator(
+    coordinator = DataUpdateCoordinator(
         hass,
         _LOGGER,
         config_entry=entry,
-        name="NSW air quality",
+        name="Air quality",
         update_method=update_air_quality,
         update_interval=timedelta(minutes=30),
     )
-    async_add_entities(AirQualitySensor(entry, description, air_quality) for description in AIR_QUALITY)
-    # The API can take half a minute, so don't hold up startup for it.
-    entry.async_create_background_task(hass, air_quality.async_refresh(), "NSW air quality")
+    async_add_entities(AirQualitySensor(entry, description, coordinator) for description in AIR_QUALITY)
+    # Don't hold up startup for a slow API.
+    entry.async_create_background_task(hass, coordinator.async_refresh(), "Air quality")
 
 
 class BomSensor(CoordinatorEntity, SensorEntity):
@@ -161,22 +153,24 @@ class BomSensor(CoordinatorEntity, SensorEntity):
 
 
 class AirQualitySensor(BomSensor):
-    """One reading from the closest NSW Government monitor."""
-
-    _attr_attribution = "Data from the NSW Government air quality monitoring network"
+    """One reading from the closest government monitor, or a modelled estimate."""
 
     @property
     def _reading(self):
-        return (self.coordinator.data or {}).get(self.entity_description.key, (None, None))
+        return (self.coordinator.data or {}).get(self.entity_description.key, (None, None, None))
 
     @property
     def native_value(self):
-        """Return the value, or None when no close monitor has recent data."""
+        """Return the value, or None when there is no reading."""
         value = self._reading[0]
-        if isinstance(value, str):
-            return value.capitalize()
         # Monitors read slightly below zero in very clean air.
-        return None if value is None else max(value, 0)
+        return max(value, 0) if isinstance(value, (int, float)) else value
+
+    @property
+    def attribution(self):
+        """Credit whoever supplied this reading."""
+        source = self._reading[2]
+        return f"Air quality data from {source}" if source else None
 
     @property
     def extra_state_attributes(self):
