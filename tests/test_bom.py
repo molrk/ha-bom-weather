@@ -2,6 +2,8 @@
 
 import asyncio
 from datetime import datetime, timezone
+from fnmatch import fnmatch
+from ftplib import error_perm
 from io import BytesIO
 import logging
 from pathlib import Path
@@ -15,7 +17,7 @@ from PIL import Image
 package = ModuleType("bom_weather")
 package.__path__ = [str(Path(__file__).parent.parent / "custom_components/bom_weather")]
 sys.modules["bom_weather"] = package
-from bom_weather import air_quality, bom, nsw_air, radar
+from bom_weather import air_quality, bom, coasts, nsw_air, radar
 
 NOW = datetime(2026, 12, 19, 14, 0, tzinfo=timezone.utc)  # 1 am in Sydney
 SYDNEY, MELBOURNE = (-33.87, 151.21), (-37.81, 144.96)
@@ -23,6 +25,7 @@ SYDNEY, MELBOURNE = (-33.87, 151.21), (-37.81, 144.96)
 
 def make_dbf(rows):
     fields = [("AAC", 12), ("PT_NAME", 20), ("LON", 19), ("LAT", 19), ("PRECIS_FLG", 10)]
+    fields += [("AAC_PW", 12), ("AAC_FW", 12), ("AAC_ME", 60)]
     out = b"".join(
         n.encode().ljust(11, b"\0") + b"C" + bytes(4) + bytes([s]) + bytes(15) for n, s in fields
     )
@@ -33,15 +36,16 @@ def make_dbf(rows):
     return head + out + b"\r" + body
 
 
-towns = bom.parse_towns(
+town_rows = bom.parse_dbf(
     make_dbf(
         [
-            ("NSW_PT131", "Sydney", 151.2, -33.86, 1),
-            ("VIC_PT042", "Melbourne", 144.97, -37.8, 1),
-            ("NSW_PT999", "No forecast", 151.21, -33.87, 0),
+            ("NSW_PT131", "Sydney", 151.2, -33.86, 1, "NSW_PW005", "NSW_FW004", "NSW_ME001 NSW_ME008"),
+            ("VIC_PT042", "Melbourne", 144.97, -37.8, 1, "VIC_PW007", "VIC_FW007", ""),
+            ("NSW_PT999", "No forecast", 151.21, -33.87, 0, "NSW_PW006", "NSW_FW005", ""),
         ]
     )
 )
+towns = bom.parse_towns(town_rows)
 assert set(towns) == {"NSW_PT131", "VIC_PT042"}
 assert bom.nearest_town(towns, SYDNEY) == "NSW_PT131"
 assert bom.nearest_town(towns, MELBOURNE) == "VIC_PT042"
@@ -60,10 +64,114 @@ forecast = """<p><area aac="X"><forecast-period end-time-utc="2026-12-20T13:00:0
 assert bom.parse_forecast(forecast, "NSW_PT131", NOW) == [
     {
         "start": "2026-12-19T13:00:00Z",
+        "end": "2026-12-20T13:00:00Z",
         "forecast_icon_code": "3",
         "probability_of_precipitation": "20%",
+        "precipitation_range": "0 mm",
     }
 ]
+for chance, rain in (("0%", "0 mm"), ("30%", None), ("80%", None)):
+    day = bom.parse_forecast(forecast.replace("20%", chance), "NSW_PT131", NOW)[0]
+    assert day.get("precipitation_range") == rain, chance
+
+assert bom.districts_near(town_rows, "VIC_PT042", MELBOURNE) == (
+    "VIC_FW007",
+    {"VIC_FA001", "VIC_PW007", "VIC_FW007"},
+)
+fire_district, districts = bom.districts_near(town_rows, "NSW_PT131", SYDNEY)
+assert fire_district == "NSW_FW004"
+assert {"NSW_PW005", "NSW_ME008", "NSW_PW006"} <= districts  # the neighbouring district too
+
+assert coasts.coast_of("NSW_PT131") == ("NSW_MW009", "IDN11013")
+assert coasts.coast_of("NSW_PT221") == (None, None)  # well inland
+
+uv = [
+    "Sun protection recommended from  8:30 am to  5:10 pm, UV Index predicted to reach 13 [Extreme]",
+    "Sun protection not recommended, UV Index predicted to reach 2 [Low]",
+    "UV forecast not available",
+    None,
+]
+assert [
+    (d["uv_index"], d["sun_protection"])
+    for d in bom.parse_uv([{"start": "", "end": "", "uv_alert": text} for text in uv])
+] == [("13", "8:30 am to 5:10 pm"), ("2", "Not needed"), (None, None), (None, None)]
+
+
+def cap(areas, title="Severe heatwave warning", status="Actual", kind="Alert", response="Prepare"):
+    codes = "".join(f"<geocode><value>{a}</value></geocode>" for a in areas.split())
+    return f"""<alert xmlns="urn:oasis:names:tc:emergency:cap:1.2"><status>{status}</status>
+<msgType>{kind}</msgType><info><event>Extreme Heat</event><responseType>{response}</responseType>
+<severity>Severe</severity><effective>2026-12-19T10:00:00+00:00</effective>
+<expires>2026-12-19T15:00:00+00:00</expires><headline>{title}</headline>
+<area>{codes}</area></info></alert>"""
+
+
+def warned(xml, now=NOW):
+    return bool(bom.parse_warnings(xml, "NSW", districts, now))
+
+
+assert warned(cap("AU-NSW NSW_PW001 NSW_PW005"))
+assert not warned(cap("AU-NSW NSW_PW001"))  # names other districts, so not state-wide
+assert warned(cap("AU-NSW"))
+assert warned(cap("NSW_FA001"))
+assert not warned(cap("NSW_PW005"), datetime(2026, 12, 19, 15, 0, tzinfo=timezone.utc))  # expired
+assert not warned(cap("NSW_PW005", status="Test"))
+assert not warned(cap("NSW_PW005", kind="Cancel"))
+assert not warned(cap("NSW_PW005", response="AllClear"))
+assert not warned(cap("NSW_PW005", title="Cancellation of Fire Weather Warning"))
+
+
+class FakeFtp:
+    """Serves warning files. None is a file that has gone since it was listed."""
+
+    def __init__(self, files):
+        self.files = files
+
+    def nlst(self, pattern):
+        return [path for path in self.files if fnmatch(path, pattern)]
+
+    def voidcmd(self, command):
+        if self.files[command.split()[1]] is None:
+            raise error_perm("550")
+        return "now"
+
+    def retrbinary(self, command, write):
+        write(self.files[command.split()[1]].encode())
+
+
+def warnings_from(files):
+    client = bom.BomClient()
+    return client._warnings(FakeFtp(files), NOW, districts | {"VIC_PW005"}, "NSW_MW009")
+
+
+A, B, C = (f"/anon/gen/fwo/IDN{n}.cap.xml" for n in "123")
+VICTORIA = "/anon/gen/fwo/IDV1.cap.xml"
+land, marine = warnings_from({A: None, B: cap("NSW_PW005"), C: cap("NSW_MW009", "Wind")})
+assert [w["title"] for w in land] == ["Severe heatwave warning"]
+assert [w["title"] for w in marine] == ["Wind"]
+assert warnings_from({VICTORIA: cap("VIC_PW005")})[0]  # home is near the border
+assert warnings_from({}) == ([], [])
+assert warnings_from({A: cap("NSW_PW005"), B: "<alert"}) == (None, None)
+assert bom.BomClient()._days(FakeFtp({"/anon/gen/fwo/X.xml": None}), "X", "Y", NOW) == []
+
+
+def fire_file(*days):
+    periods = "".join(
+        f"""<forecast-period start-time-utc="2026-12-{d}T13:00:00Z" end-time-utc="2026-12-{d + 1}T13:00:00Z">
+<text type="fire_danger">{rating}</text></forecast-period>"""
+        for d, rating in days
+    )
+    return {"/anon/gen/fwo/F.xml": f"<p><area aac='Y'>{periods}</area></p>"}
+
+
+# The afternoon issue leaves out today, so today's rating must survive until midnight.
+client = bom.BomClient()
+client._days(FakeFtp(fire_file((19, "Extreme"), (20, "High"))), "F", "Y", NOW)
+client._files.clear()
+for hour, expected in ((12, ["Extreme", "Moderate"]), (14, ["Moderate"])):
+    later = datetime(2026, 12, 20, hour, tzinfo=timezone.utc)
+    days = client._days(FakeFtp(fire_file((20, "Moderate"))), "F", "Y", later)
+    assert [d["fire_danger"] for d in days] == expected
 
 station = """<station lat="{}" lon="{}" description="{}"><period time-utc="{}"><level>
 <element type="{}">20.0</element></level></period></station>"""
