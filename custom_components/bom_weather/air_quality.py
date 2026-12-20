@@ -111,26 +111,44 @@ def parse_tas(text):
     return rows
 
 
+async def station_list(request, sites, state, url):
+    """Return a state's stations, keeping only a usable list for next time."""
+    if state not in sites:
+        stations = await request("GET", url)
+        if not stations or not isinstance(stations, list):
+            raise ValueError(f"{state} air quality station list error: {stations}")
+        sites[state] = stations
+    return sites[state]
+
+
+async def nsw_observations(request, query):
+    """Return the NSW API's rows for a query."""
+    rows = await request("POST", f"{nsw_air.URL}get_Observations", json=query)
+    if not isinstance(rows, list):  # the API reports errors as an object
+        raise ValueError(f"NSW air quality API error: {rows}")
+    return rows
+
+
 async def from_monitors(request, sites, state, home, now):
     """Return readings from the state's own monitors. `sites` keeps the station lists."""
     if state == "NSW" and distance_km(home, CANBERRA) > MAX_KM:
-        if "NSW" not in sites:
-            sites["NSW"] = await request("GET", f"{nsw_air.URL}get_SiteDetails")
-        if not (near := nsw_air.nearest_sites(sites["NSW"], home)):
+        stations = await station_list(request, sites, state, f"{nsw_air.URL}get_SiteDetails")
+        if not (near := nsw_air.nearest_sites(stations, home)):
             return {}
-        rows = await request(
-            "POST", f"{nsw_air.URL}get_Observations", json=nsw_air.build_query(near, now)
-        )
-        if not isinstance(rows, list):  # the API reports errors as an object
-            raise ValueError(f"NSW air quality API error: {rows}")
+        rows = await nsw_observations(request, nsw_air.build_query(near, now))
         source = "the NSW Government"
         readings = {
             code: (value.capitalize() if code == "AQC" else value, name, source)
             for code, (value, name) in nsw_air.latest_readings(rows, near, now).items()
         }
         if "PM2.5" in readings and "AQC" not in readings:
-            value, name, _ = readings["PM2.5"]
-            readings["AQC"] = (rating({"PM2.5": value}), name, source)
+            name = readings["PM2.5"][1]
+            monitor = [site for site in near if site[1] == name]
+            # The API is slow, so only ask for dust when it's needed.
+            query = nsw_air.build_query(monitor, now, LIMITS)
+            rows = await nsw_observations(request, query)
+            values = nsw_air.latest_readings(rows, monitor, now, LIMITS)
+            readings["AQC"] = (rating({c: v for c, (v, _) in values.items()}), name, source)
         return readings
     if state == "NSW":  # BOM counts the ACT as NSW
         records = await request(
@@ -138,8 +156,7 @@ async def from_monitors(request, sites, state, home, now):
         )
         return nearest_reading(parse_act(records), home, now, "the ACT Government")
     if state == "QLD":
-        if "QLD" not in sites:
-            sites["QLD"] = await request("GET", QLD_URL)
+        stations = await station_list(request, sites, state, QLD_URL)
         start = (now - MAX_AGE).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         measurements = []
         for parameter in QLD_PARAMETERS:
@@ -148,7 +165,7 @@ async def from_monitors(request, sites, state, home, now):
                 f"{QLD_URL}/parameters/{parameter}/measurements",
                 params={"start_date": start},
             )
-        rows = parse_qld(sites["QLD"], measurements)
+        rows = parse_qld(stations, measurements)
         return nearest_reading(rows, home, now, "the Queensland Government")
     if state == "TAS":
         return nearest_reading(

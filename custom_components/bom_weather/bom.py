@@ -1,7 +1,7 @@
 """Read forecasts and observations from the Bureau of Meteorology's public FTP feed."""
 
 from datetime import datetime, timedelta, timezone
-from ftplib import FTP, error_perm
+from ftplib import FTP, all_errors, error_perm
 from math import asin, cos, radians, sin, sqrt
 import re
 import struct
@@ -40,8 +40,19 @@ UV = {
     "WA": "IDZ00113",
 }
 CAP = "{urn:oasis:names:tc:emergency:cap:1.2}"  # the standard format for public warnings
+# What a failed download or a broken file raises.
+FEED_ERRORS = (
+    *all_errors,
+    ET.ParseError,
+    struct.error,
+    AttributeError,
+    LookupError,
+    TypeError,
+    ValueError,
+)
 MAX_KM = 1000
 MAX_AGE = timedelta(hours=2)  # some stations report only once or twice a day
+MAX_FEED_AGE = timedelta(hours=1)  # observations are reissued about every 10 minutes
 WARNING_KM = 25  # the closest town can be just over a district border, so look at the others too
 
 
@@ -120,6 +131,7 @@ def parse_forecast(xml, code, now):
         for period in ET.fromstring(xml).iterfind(f".//area[@aac='{code}']/forecast-period")
         # BOM keeps yesterday in the feed until its early morning issue.
         if datetime.fromisoformat(period.get("end-time-utc")) > now
+        and period.get("index")  # without one, it is a summary of several days
     ]
     for day in days:
         # BOM leaves the amount out when rain is unlikely.
@@ -131,6 +143,33 @@ def parse_forecast(xml, code, now):
 def is_today(day, now):
     """Return whether a forecast day has started. Unfinished ones are all that get parsed."""
     return datetime.fromisoformat(day["start"]) <= now
+
+
+def zone_of(xml, code):
+    """Return the town's current time zone, which Home Assistant's setting may not match."""
+    period = ET.fromstring(xml).find(f".//area[@aac='{code}']/forecast-period[@start-time-local]")
+    return None if period is None else datetime.fromisoformat(period.get("start-time-local")).tzinfo
+
+
+def date_of(day, zone):
+    """Return a forecast day's local date."""
+    start, end = (datetime.fromisoformat(day[key]) for key in ("start", "end"))
+    # UV days don't run from midnight to midnight, so go by the middle of the day.
+    return (start + (end - start) / 2).astimezone(zone).date()
+
+
+def day_on(days, now):
+    """Return the forecast day for the local date of `now`, or {} if BOM left it out."""
+    return next((day for day in days if date_of(day, now.tzinfo) == now.date()), {})
+
+
+def keep_today(kept, value, town, now):
+    """Return what to remember: BOM's value, or the last one it gave today for this town."""
+    today = {"date": now.date().isoformat(), "town": town}
+    if value is not None:
+        return {**today, "value": value}
+    # Version 1.2.1 saved no town.
+    return kept if today.items() <= {"town": town, **kept}.items() else {}
 
 
 def parse_uv(days):
@@ -163,7 +202,7 @@ def parse_warnings(xml, state, codes, now):
     for info in alert.iterfind(f"{CAP}info"):
         title = info.findtext(f"{CAP}headline", "").strip()
         expires = info.findtext(f"{CAP}expires")
-        areas = {e.text.strip() for e in info.iterfind(f".//{CAP}geocode/{CAP}value")}
+        areas = {(e.text or "").strip() for e in info.iterfind(f".//{CAP}geocode/{CAP}value")}
         # Without districts, such as only "AU-NSW", it is for the whole state.
         districts = {a for a in areas if "_" in a} or {f"{state}_FA001"}
         if (
@@ -182,6 +221,15 @@ def parse_warnings(xml, state, codes, now):
                 }
             )
     return warnings
+
+
+def is_stale(observations, now):
+    """Return whether BOM's feed has stopped updating, going by its most frequent file."""
+    issued = ET.fromstring(observations).findtext("amoc/issue-time-utc")
+    try:
+        return now - datetime.fromisoformat(issued) > MAX_FEED_AGE
+    except (TypeError, ValueError):  # no usable time, so don't trust it
+        return True
 
 
 def parse_observation(xml, home, now):
@@ -274,9 +322,14 @@ class BomClient:
             uv = next(filter(None, (self._days(ftp, UV[state], c, now) for c in closest)), [])
             coast = self._days(ftp, coast_product, zone, now) if zone else []
             warnings, marine_warnings = self._warnings(ftp, now, districts, zone)
+            if is_stale(observation, now):
+                # A new warning could be missing. Ones already found still count until they expire.
+                warnings, marine_warnings = warnings or None, marine_warnings or None
         return {
             "state": state,
             "town": towns[code][0],
+            "town_code": code,
+            "zone": zone_of(forecast, code),
             "forecast": parse_forecast(forecast, code, now),
             "observation": parse_observation(observation, home, now),
             "fire": fire,

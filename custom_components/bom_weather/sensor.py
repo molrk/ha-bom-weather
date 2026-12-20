@@ -28,7 +28,7 @@ from homeassistant.helpers.update_coordinator import (
 from homeassistant.util import dt as dt_util
 
 from . import air_quality, device_info
-from .bom import is_today, to_number
+from .bom import date_of, day_on, keep_today, to_number
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -112,7 +112,7 @@ AIR_QUALITY = [
 async def async_setup_entry(hass, entry, async_add_entities):
     """Add the sensors."""
     async_add_entities(
-        (ForecastHigh if description.key == "air_temperature_maximum" else BomSensor)(
+        (KeepToday if description.key == "air_temperature_maximum" else BomSensor)(
             entry, description
         )
         for description in OBSERVED + TODAY
@@ -174,12 +174,16 @@ class BomSensor(CoordinatorEntity, SensorEntity):
         self._attr_unique_id = f"{entry.entry_id}_{description.key}"
         self._attr_device_info = device_info(entry)
 
+    def _now(self):
+        """Return the time at home."""
+        return dt_util.utcnow().astimezone(self.coordinator.data["zone"])
+
     @property
     def native_value(self):
         """Return the value, or None when BOM leaves it out."""
         data = self.coordinator.data
         if self.entity_description in TODAY:
-            values = data["forecast"][0] if data["forecast"] else {}
+            values = day_on(data["forecast"], self._now())
         else:
             values = data["observation"]
         value = values.get(self.entity_description.key)
@@ -188,32 +192,35 @@ class BomSensor(CoordinatorEntity, SensorEntity):
         return value
 
 
-class ForecastHigh(BomSensor, RestoreEntity):
-    """Today's high, kept until midnight because BOM stops publishing it in the afternoon."""
+class KeepToday(BomSensor, RestoreEntity):
+    """Today's value, kept until midnight because BOM stops publishing some of them earlier."""
 
     _kept = {}
 
     async def async_added_to_hass(self):
-        """Pick up today's high from before a restart."""
+        """Pick up today's value from before a restart."""
         await super().async_added_to_hass()
         if last := await self.async_get_last_extra_data():
             self._kept = last.as_dict()
 
     @property
     def extra_restore_state_data(self):
-        """Save the high with its date, so it is never shown on another day."""
+        """Save the value with its date and town, so it is never shown for another."""
         return RestoredExtraData(self._kept)
+
+    def _from_bom(self):
+        """Return the value BOM gives now, or None when it leaves it out."""
+        return super().native_value
 
     @property
     def native_value(self):
         """Return BOM's value, or the last one it gave today."""
-        today = dt_util.now().date().isoformat()
-        if (value := super().native_value) is not None:
-            self._kept = {"date": today, "value": value}
-        return self._kept.get("value") if self._kept.get("date") == today else None
+        town = self.coordinator.data["town_code"]
+        self._kept = keep_today(self._kept, self._from_bom(), town, self._now())
+        return self._kept.get("value")
 
 
-class DailySensor(BomSensor):
+class DailySensor(KeepToday):
     """Today's value from one of BOM's other daily forecasts."""
 
     _unrecorded_attributes = frozenset({"forecast"})
@@ -223,11 +230,8 @@ class DailySensor(BomSensor):
         super().__init__(entry, description)
         self._source = source
 
-    @property
-    def native_value(self):
-        """Return today's value, or None when BOM leaves it out."""
-        days = self.coordinator.data[self._source]
-        today = days[0] if days and is_today(days[0], dt_util.utcnow()) else {}
+    def _from_bom(self):
+        today = day_on(self.coordinator.data[self._source], self._now())
         value = today.get(self.entity_description.key)
         if self.entity_description.native_unit_of_measurement:
             return to_number(value)
@@ -238,9 +242,14 @@ class DailySensor(BomSensor):
     def extra_state_attributes(self):
         """Return every day's value."""
         key = self.entity_description.key
+        zone = self.coordinator.data["zone"]
         return {
             "forecast": [
-                {"start": day["start"], "value": day.get(key)}
+                {
+                    "date": date_of(day, zone).isoformat(),
+                    "start": day["start"],
+                    "value": day.get(key),
+                }
                 for day in self.coordinator.data[self._source]
             ]
         }

@@ -1,7 +1,6 @@
 """Bureau of Meteorology weather for the Home Assistant home location."""
 
 from datetime import timedelta
-from ftplib import all_errors
 import logging
 
 from homeassistant.config_entries import ConfigEntry
@@ -10,7 +9,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
-from .bom import BomClient, NotInAustralia
+from .bom import FEED_ERRORS, BomClient, NotInAustralia
 
 _LOGGER = logging.getLogger(__name__)
 PLATFORMS = [Platform.BINARY_SENSOR, Platform.IMAGE, Platform.SENSOR, Platform.WEATHER]
@@ -36,7 +35,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             return await hass.async_add_executor_job(client.fetch, home)
         except NotInAustralia as err:
             raise UpdateFailed("Home location is not near a BOM forecast town") from err
-        except all_errors as err:
+        except FEED_ERRORS as err:
             raise UpdateFailed(f"Could not read the BOM feed: {err}") from err
 
     coordinator = DataUpdateCoordinator(
