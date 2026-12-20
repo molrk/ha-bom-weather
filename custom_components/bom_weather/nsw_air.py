@@ -22,11 +22,11 @@ def nearest_sites(sites, home):
     return [(site_id, name) for _, site_id, name in sorted(near)[:MAX_SITES]]
 
 
-def build_query(near, now):
+def build_query(near, now, parameters=("PM2.5", "AQC")):
     """Return the request body for the recent hours of these monitors."""
     now = now.astimezone(AEST)
     return {
-        "Parameters": ["PM2.5", "AQC"],
+        "Parameters": list(parameters),
         "Sites": [site_id for site_id, _ in near],
         "StartDate": (now - MAX_AGE).date().isoformat(),
         "EndDate": (now + timedelta(days=1)).date().isoformat(),  # not included in the result
@@ -36,7 +36,7 @@ def build_query(near, now):
     }
 
 
-def latest_readings(rows, near, now):
+def latest_readings(rows, near, now, parameters=("PM2.5", "AQC")):
     """Return {parameter: (value, monitor name)} from the closest monitor with recent data."""
     latest = {}
     for row in rows:
@@ -51,7 +51,7 @@ def latest_readings(rows, near, now):
         if key not in latest or hour_end > latest[key][0]:
             latest[key] = (hour_end, value)
     readings = {}
-    for code in ("PM2.5", "AQC"):
+    for code in parameters:
         for site_id, name in near:
             if (code, site_id) in latest:
                 readings[code] = (latest[code, site_id][1], name)

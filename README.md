@@ -138,7 +138,7 @@ entities:
   - sensor.bom_weather_chance_of_rain
 ```
 
-The fire, UV and coast sensors also list the next few days in their `forecast` attribute.
+The fire, UV and coast sensors also list the next few days in their `forecast` attribute. The list doesn't always start with today, so match entries by their `date`.
 
 <br>
 
@@ -150,7 +150,7 @@ The fire, UV and coast sensors also list the next few days in their `forecast` a
 - `binary_sensor.bom_weather_warning` turns on while BOM has a current warning for your area.
 - `binary_sensor.bom_weather_marine_warning` does the same for wind warnings on your stretch of water. You only get it if you live near the coast.
 
-Both list each warning's title, severity, start and end times in the `warnings` attribute. A warning counts from when BOM issues it, which can be the day before it starts. If BOM's warnings can't be read, the sensors show "Unknown" rather than "Safe".
+Both list each warning's title, severity, start and end times in the `warnings` attribute. A warning counts from when BOM issues it, which can be the day before it starts. If BOM's warnings can't be read, or its weather observations haven't updated for over an hour (a sign its feed is stuck), the sensors show "Unknown" rather than "Safe". If BOM's feed can't be reached at all, they show "Unavailable". If the feed is stuck, a warning already found stays on until it expires. If only the warning files are stuck, the sensors can't tell.
 
 To get a phone alert for each new warning, use your own phone's notify action here:
 
@@ -164,6 +164,13 @@ conditions:
   - condition: state
     entity_id: binary_sensor.bom_weather_warning
     state: "on"
+  # Only when there is a title that wasn't there before.
+  - condition: template
+    value_template: >
+      {% set before = (trigger.from_state.attributes.get('warnings', [])
+         if trigger.from_state else []) | map(attribute='title') | list %}
+      {{ trigger.to_state.attributes.warnings | map(attribute='title')
+         | reject('in', before) | list | count > 0 }}
 actions:
   - action: notify.mobile_app_your_phone
     data:
@@ -172,6 +179,8 @@ actions:
         {{ state_attr('binary_sensor.bom_weather_warning', 'warnings')
            | map(attribute='title') | join(', ') }}
 ```
+
+After a restart or a failed update, you may get a current warning again. That way you don't miss one that was issued in between. If BOM reissues a warning with the same title before the old one ends, you don't get a second alert.
 
 **What's covered:** heatwave, fire weather and marine wind warnings have been tested with live data. Severe storm warnings should work the same way if BOM includes them in its free feed, but none were current when this was tested (December 2026). **Flood and tropical cyclone warnings aren't covered.**
 
@@ -196,7 +205,7 @@ BOM doesn't publish air quality, so these two sensors use other sources:
 
 Monitor readings come from the closest one within 50 km that has data from the last 3 hours. If there isn't one, or the government site is down, you get the modelled estimate instead. The `station` attribute names the monitor, or says "Modelled estimate".
 
-In NSW, the rating is the official one when there is one. Otherwise it's worked out from PM2.5 and PM10 (dust) using [Queensland's hourly limits](https://www.qld.gov.au/environment/management/monitoring/air/air-monitoring/air-quality-categories), so it doesn't count ozone or other gases.
+In NSW, the rating is the official one when there is one. Otherwise it's worked out from the closest monitor's PM2.5, and its PM10 (dust) if it measures that, using [Queensland's hourly limits](https://www.qld.gov.au/environment/management/monitoring/air/air-monitoring/air-quality-categories), so it doesn't count ozone or other gases.
 
 The sensors update every 30 minutes and can take a minute to appear after a restart. For the modelled estimate, your location is sent to Open-Meteo rounded to about 10 km. Open-Meteo's free service is for non-commercial use.
 
@@ -232,8 +241,8 @@ Updates appear under **Settings > Updates**. Install the **BOM Weather** update,
 | **BOM Weather** isn't in the **Add integration** list | Restart Home Assistant, then refresh your browser. |
 | "Your Home Assistant home location is not near any Bureau of Meteorology forecast town" | Set your home location under **Settings > System > General**, then add the integration again. |
 | "Could not read the Bureau of Meteorology FTP feed" | Your network or firewall is blocking outgoing FTP. Allow connections to `ftp.bom.gov.au`. |
-| A sensor shows "Unknown" | Your station doesn't measure that value, or BOM briefly left it out. The forecast high is also unknown if you first install this in the evening. |
-| The radar is unavailable | Wait a few minutes. If it stays that way, no working radar covers your location. |
+| A sensor shows "Unknown" | Your station doesn't measure that value, or BOM briefly left it out. The forecast high, fire danger and UV can also be unknown if you first install this or move home in the evening. |
+| The radar is unavailable | Wait a few minutes. If it stays that way, BOM's feed may be down, or no working radar covers your location. |
 
 To remove it, delete **BOM Weather** under **Settings > Devices & services**, then uninstall it from the Marketplace (or remove it from HACS) and restart.
 
@@ -244,7 +253,7 @@ To remove it, delete **BOM Weather** under **Settings > Devices & services**, th
 - Weather refreshes every 15 minutes from BOM's public FTP feed, so Home Assistant needs outgoing FTP access.
 - The current condition (sunny, rainy and so on) is today's forecast. Temperature, wind and humidity are live station readings.
 - Home Assistant only adds the coast sensors when the integration loads. If you move to or from the coast, reload it.
-- In some states, BOM's afternoon fire danger update leaves out the current day. The sensor keeps today's rating, but if you restart Home Assistant in the evening it can show "Unknown" until midnight.
+- BOM's later fire danger and UV updates can leave out the current day. The sensors keep today's values until midnight, even if you restart Home Assistant.
 - Late in the day BOM stops publishing today's high and low, so the card shows a dash. The forecast high sensor keeps today's value until midnight.
 
 ---

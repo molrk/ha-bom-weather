@@ -1,10 +1,8 @@
 """Config flow for BOM Weather."""
 
-from ftplib import all_errors
-
 from homeassistant.config_entries import ConfigFlow
 
-from .bom import BomClient, NotInAustralia
+from .bom import FEED_ERRORS, BomClient, NotInAustralia
 
 
 class BomWeatherConfigFlow(ConfigFlow, domain="bom_weather"):
@@ -19,6 +17,6 @@ class BomWeatherConfigFlow(ConfigFlow, domain="bom_weather"):
             await self.hass.async_add_executor_job(BomClient().fetch, home)
         except NotInAustralia:
             return self.async_abort(reason="not_in_australia")
-        except all_errors:
+        except FEED_ERRORS:
             return self.async_abort(reason="cannot_connect")
         return self.async_create_entry(title="BOM Weather", data={})

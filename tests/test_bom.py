@@ -1,9 +1,9 @@
 """Parser checks. Run with: python3 tests/test_bom.py"""
 
 import asyncio
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from fnmatch import fnmatch
-from ftplib import error_perm
+from ftplib import FTP, error_perm
 from io import BytesIO
 import logging
 from pathlib import Path
@@ -36,15 +36,14 @@ def make_dbf(rows):
     return head + out + b"\r" + body
 
 
-town_rows = bom.parse_dbf(
-    make_dbf(
-        [
-            ("NSW_PT131", "Sydney", 151.2, -33.86, 1, "NSW_PW005", "NSW_FW004", "NSW_ME001 NSW_ME008"),
-            ("VIC_PT042", "Melbourne", 144.97, -37.8, 1, "VIC_PW007", "VIC_FW007", ""),
-            ("NSW_PT999", "No forecast", 151.21, -33.87, 0, "NSW_PW006", "NSW_FW005", ""),
-        ]
-    )
+TOWN_FILE = make_dbf(
+    [
+        ("NSW_PT131", "Sydney", 151.2, -33.86, 1, "NSW_PW005", "NSW_FW004", "NSW_ME001 NSW_ME008"),
+        ("VIC_PT042", "Melbourne", 144.97, -37.8, 1, "VIC_PW007", "VIC_FW007", ""),
+        ("NSW_PT999", "No forecast", 151.21, -33.87, 0, "NSW_PW006", "NSW_FW005", ""),
+    ]
 )
+town_rows = bom.parse_dbf(TOWN_FILE)
 towns = bom.parse_towns(town_rows)
 assert set(towns) == {"NSW_PT131", "VIC_PT042"}
 assert bom.nearest_town(towns, SYDNEY) == "NSW_PT131"
@@ -58,8 +57,8 @@ else:
     raise AssertionError("Amsterdam should be rejected")
 
 forecast = """<p><area aac="X"><forecast-period end-time-utc="2026-12-20T13:00:00Z"/></area><area aac="NSW_PT131">
-<forecast-period start-time-utc="2026-12-19T05:00:00Z" end-time-utc="2026-12-19T13:00:00Z"/>
-<forecast-period start-time-utc="2026-12-19T13:00:00Z" end-time-utc="2026-12-20T13:00:00Z"><element type="forecast_icon_code">3</element>
+<forecast-period index="0" start-time-utc="2026-12-19T05:00:00Z" end-time-utc="2026-12-19T13:00:00Z"/>
+<forecast-period index="0" start-time-utc="2026-12-19T13:00:00Z" end-time-utc="2026-12-20T13:00:00Z"><element type="forecast_icon_code">3</element>
 <text type="probability_of_precipitation">20%</text></forecast-period></area></p>"""
 assert bom.parse_forecast(forecast, "NSW_PT131", NOW) == [
     {
@@ -70,6 +69,9 @@ assert bom.parse_forecast(forecast, "NSW_PT131", NOW) == [
         "precipitation_range": "0 mm",
     }
 ]
+# Some coast files start with a summary of several days, which must not pass for today.
+summary = forecast.replace(' index="0"', "")
+assert bom.parse_forecast(summary, "NSW_PT131", NOW) == []
 for chance, rain in (("0%", "0 mm"), ("30%", None), ("80%", None)):
     day = bom.parse_forecast(forecast.replace("20%", chance), "NSW_PT131", NOW)[0]
     assert day.get("precipitation_range") == rain, chance
@@ -97,6 +99,35 @@ assert [
 ] == [("13", "8:30 am to 5:10 pm"), ("2", "Not needed"), (None, None), (None, None)]
 
 
+AEDT, AWST = timezone(timedelta(hours=11)), timezone(timedelta(hours=8))
+uv_days = [
+    {"start": f"2026-12-{d}T15:00:00Z", "end": f"2026-12-{d + 1}T15:00:00Z"} for d in (18, 19, 20)
+]
+for now, expected in (
+    (datetime(2026, 12, 20, 0, 30, tzinfo=AEDT), uv_days[1]),  # before its period starts at 2 am
+    (datetime(2026, 12, 20, 12, 0, tzinfo=AEDT), uv_days[1]),
+    (datetime(2026, 12, 20, 23, 30, tzinfo=AWST), uv_days[1]),  # after its period ends at 11 pm
+    (datetime(2026, 12, 25, 12, 0, tzinfo=AEDT), {}),
+):
+    assert bom.day_on(uv_days, now) == expected, now
+rest_of_today = {"start": "2026-12-20T05:00:00Z", "end": "2026-12-20T13:00:00Z"}
+assert bom.day_on([rest_of_today], datetime(2026, 12, 20, 18, 0, tzinfo=AEDT)) == rest_of_today
+assert bom.day_on([rest_of_today], datetime(2026, 12, 21, 0, 0, 5, tzinfo=AEDT)) == {}
+
+evening = datetime(2026, 12, 20, 20, 0, tzinfo=AEDT)
+kept = bom.keep_today({}, "High", "NSW_PT131", evening)
+assert bom.keep_today(kept, None, "NSW_PT131", evening) == kept
+assert bom.keep_today(kept, "Extreme", "NSW_PT131", evening)["value"] == "Extreme"
+assert bom.keep_today(kept, None, "VIC_PT042", evening) == {}  # moved home
+assert bom.keep_today(kept, None, "NSW_PT131", evening + timedelta(hours=4)) == {}  # midnight
+from_1_2_1 = {"date": "2026-12-20", "value": 29}
+assert bom.keep_today(from_1_2_1, None, "NSW_PT131", evening) == from_1_2_1
+local = forecast.replace("start-time-utc=", 'start-time-local="2026-12-20T00:00:00+11:00" start-time-utc=')
+assert bom.zone_of(local, "NSW_PT131") == AEDT
+assert bom.zone_of(forecast, "NSW_PT131") is None
+assert bom.date_of(uv_days[1], AWST).isoformat() == "2026-12-20"  # starts at 11 pm on the 19th
+
+
 def cap(areas, title="Severe heatwave warning", status="Actual", kind="Alert", response="Prepare"):
     codes = "".join(f"<geocode><value>{a}</value></geocode>" for a in areas.split())
     return f"""<alert xmlns="urn:oasis:names:tc:emergency:cap:1.2"><status>{status}</status>
@@ -114,6 +145,7 @@ assert warned(cap("AU-NSW NSW_PW001 NSW_PW005"))
 assert not warned(cap("AU-NSW NSW_PW001"))  # names other districts, so not state-wide
 assert warned(cap("AU-NSW"))
 assert warned(cap("NSW_FA001"))
+assert warned(cap("NSW_PW005").replace("<area>", "<area><geocode><value/></geocode>"))
 assert not warned(cap("NSW_PW005"), datetime(2026, 12, 19, 15, 0, tzinfo=timezone.utc))  # expired
 assert not warned(cap("NSW_PW005", status="Test"))
 assert not warned(cap("NSW_PW005", kind="Cancel"))
@@ -157,7 +189,7 @@ assert bom.BomClient()._days(FakeFtp({"/anon/gen/fwo/X.xml": None}), "X", "Y", N
 
 def fire_file(*days):
     periods = "".join(
-        f"""<forecast-period start-time-utc="2026-12-{d}T13:00:00Z" end-time-utc="2026-12-{d + 1}T13:00:00Z">
+        f"""<forecast-period index="0" start-time-utc="2026-12-{d}T13:00:00Z" end-time-utc="2026-12-{d + 1}T13:00:00Z">
 <text type="fire_danger">{rating}</text></forecast-period>"""
         for d, rating in days
     )
@@ -188,6 +220,58 @@ assert bom.parse_observation(observation, SYDNEY, NOW) == {
     "air_temperature": "20.0",
 }
 assert bom.parse_observation("<p/>", SYDNEY, NOW) == {}
+
+
+def feed(issued):
+    return f"<p><amoc><issue-time-utc>2026-12-19T{issued}:00+00:00</issue-time-utc></amoc></p>"
+
+
+assert not bom.is_stale(feed("13:05"), NOW)
+assert bom.is_stale(feed("12:55"), NOW)
+assert bom.is_stale("<p/>", NOW) and bom.is_stale(feed("broken"), NOW)
+
+
+class FrozenFtp(FakeFtp):
+    """Serves a whole feed that stopped updating, for fetch()."""
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        pass
+
+    def login(self):
+        pass
+
+    def retrbinary(self, command, write):
+        data = self.files[command.split()[1]]
+        write(data if isinstance(data, bytes) else data.encode())
+
+
+def fetched_warnings(issued, **files):
+    folder = "/anon/gen/fwo/"
+    served = {folder + name + ".xml": "<p/>" for name in ("IDN11060", "IDN10016", "IDZ00107", "IDN11013")}
+    served |= {folder + "IDN60920.xml": feed(issued), bom.TOWNS: TOWN_FILE}
+    served |= {f"{folder}{name}.cap.xml": xml for name, xml in files.items()}
+    bom.FTP = lambda *args, **kwargs: FrozenFtp(served)
+    bom.datetime = FixedDatetime
+    try:
+        result = bom.BomClient().fetch(SYDNEY)
+    finally:
+        bom.FTP, bom.datetime = FTP, datetime
+    return result["warnings"], result["marine_warnings"]
+
+
+class FixedDatetime(datetime):
+    @classmethod
+    def now(cls, tz=None):
+        return NOW
+
+
+assert fetched_warnings("13:50") == ([], [])
+assert fetched_warnings("12:50") == (None, None)  # frozen, so "no warnings" can't be trusted
+land, marine = fetched_warnings("12:50", IDN1=cap("NSW_PW005"))
+assert len(land) == 1 and marine is None  # a known warning stays on
 assert [bom.to_number(v) for v in ("5%", "-1.5", None)] == [5, -1.5, None]
 
 sites = [
@@ -304,6 +388,29 @@ assert monitors("TAS", HOBART)["PM2.5"] == (1, "Hobart", "EPA Tasmania")
 # A monitor reading without an official rating must not be paired with the estimate's rating.
 RESPONSES["get_Observations"] = [row(3, "PM2.5", 24, 80.0)]
 assert monitors("NSW", SYDNEY)["AQC"] == ("Very poor", "CLOSEST", "the NSW Government")
+RESPONSES["get_Observations"] = [row(3, "PM2.5", 24, 5.0), row(3, "PM10", 24, 700.0)]
+assert monitors("NSW", SYDNEY) == {
+    "PM2.5": (5.0, "CLOSEST", "the NSW Government"),
+    "AQC": ("Extremely poor", "CLOSEST", "the NSW Government"),  # dust storm
+}
+# The closest dust monitor has no PM2.5, so the rating needs the second one's own dust.
+RESPONSES["get_Observations"] = [
+    row(3, "PM10", 24, 5.0), row(2, "PM2.5", 24, 5.0), row(2, "PM10", 24, 700.0)
+]
+assert monitors("NSW", SYDNEY)["AQC"] == ("Extremely poor", "SECOND", "the NSW Government")
+RESPONSES["get_Observations"] = [row(3, "PM2.5", 24, 5.0), row(2, "PM10", 24, 700.0)]
+assert monitors("NSW", SYDNEY)["AQC"][0] == "Good"  # another monitor's dust isn't mixed in
+
+# A bad station list must not be kept, or the monitors stay off until a restart.
+for bad in ({"error": "busy"}, []):
+    kept_sites = {}
+    try:
+        asyncio.run(
+            air_quality.station_list(lambda *args: asyncio.sleep(0, bad), kept_sites, "NSW", "")
+        )
+        raise AssertionError("a bad station list must be rejected")
+    except ValueError:
+        assert kept_sites == {}
 
 
 def fetch(request, state, home):
