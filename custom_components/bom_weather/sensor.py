@@ -109,7 +109,8 @@ async def async_setup_entry(hass, entry, async_add_entities):
         try:
             return await air_quality.fetch(request, sites, state, home, dt_util.utcnow())
         except (ClientError, TimeoutError, ValueError) as err:
-            raise UpdateFailed(f"Could not read air quality: {err!r}") from err
+            # The full error has the home's rounded location in its URL, so keep it out of the log.
+            raise UpdateFailed(f"Could not read air quality: {type(err).__name__}") from err
 
     coordinator = DataUpdateCoordinator(
         hass,
